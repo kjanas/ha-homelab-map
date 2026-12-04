@@ -1120,6 +1120,23 @@ const placeItems = (items, origin, out, group = null, parent = null, owner = nul
 
 class HaHomelabMap extends HTMLElement {
   static version = VERSION;
+  static editorKit = Object.freeze({
+    version: VERSION,
+    ITEM_KEYS,
+    CHILD_TYPES,
+    LINE_KEYS,
+    DATALINE_KEYS,
+    CARD_KEYS,
+    DEVICE_TYPES,
+    EDGES,
+    RACK,
+    TEXTURES: Object.keys(TEXTURES),
+    BACKGROUNDS,
+    placeItems,
+    edgeAnchor,
+    roundedPath,
+    validateConfig,
+  });
   #config = null;
   #hass = null;
   #built = false;
@@ -1243,6 +1260,19 @@ class HaHomelabMap extends HTMLElement {
       if (isLink(target.dataset.url)) window.open(target.dataset.url, "_blank", "noopener");
     } else this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: target.dataset.entity }, bubbles: true, composed: true }));
     return true;
+  }
+
+  static async getConfigElement() {
+    const file = `${CARD_TYPE}-editor.js`;
+    try {
+      await import(new URL(`./${file}?v=${VERSION}`, import.meta.url).href);
+      const editor = customElements.get(`${CARD_TYPE}-editor`);
+      if (editor?.version !== VERSION) throw new Error(`found version ${editor?.version ?? "none"}, expected ${VERSION}`);
+      return document.createElement(`${CARD_TYPE}-editor`);
+    } catch (error) {
+      warnOnce(`editor:${file}`, `visual editor unavailable (${file}: ${error?.message ?? error}) – using the code editor`);
+      return undefined;
+    }
   }
 
   static getStubConfig() {

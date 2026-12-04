@@ -59,7 +59,7 @@ Already installed it this way? Nothing to change – updates keep coming through
 
 ### Manual
 
-1. Download `ha-homelab-map.js` and the `JetBrainsMono-*.woff2` files from the [latest release](https://github.com/kjanas/ha-homelab-map/releases) (or the `dist` folder).
+1. Download `ha-homelab-map.js`, `ha-homelab-map-editor.js` and the `JetBrainsMono-*.woff2` files from the [latest release](https://github.com/kjanas/ha-homelab-map/releases) (or the `dist` folder). The editor file is only loaded when you open the card editor.
 2. Copy them together into `config/www/ha-homelab-map/`.
 3. Add a dashboard resource: **Settings → Dashboards → ⋮ → Resources → Add resource**, URL `/local/ha-homelab-map/ha-homelab-map.js`, type **JavaScript module**.
 4. Reload the browser.
@@ -104,6 +104,21 @@ datalines:
 ```
 
 Replace the entity ids with your own, then turn on the **Debug** switch: it shows a grid, the coordinates under the cursor and the id of the item you hover, which makes placing things quick.
+
+## Visual editor
+
+YAML stays the reference, but the card editor now opens in a visual mode: the map is shown with an editing layer on top, and every change is written back to the same YAML. To edit the YAML directly, use **Show code editor** in the dialog, as with any card.
+
+- **Move** an item by dragging it. Nested items stay relative to their parent. **Alt** moves freely, the arrow keys nudge by 1 px (**Shift**: 10 px).
+- **Rack devices and fan panels** move and resize in half units: drag them, or use **Up** and **Down** (half a unit per press). **Left**, **Right**, **Shift** and **Alt** have no effect on them.
+- **Resize** devices, pools, disks, LEDs, chips and fans with the handle at the bottom-right corner; racks and rack devices resize in units.
+- **Draw a cable**: select a device, then **Shift**+click another device or port. This always draws a data cable; turn it into a power cable with **Make power cable** in the Cables tab. On a selected cable, drag the waypoints, drop an orange end on another device or port to reconnect it, and double-click to add or remove a waypoint.
+- **Items**, **Cables** and **Card** tabs: the item tree (add an item where it is allowed, duplicate, delete, reorder), and a form for the selected item, cable or card. The forms are built from the same key lists the card validates, so they only offer options that exist; renaming an id updates the cables and toggles that use it, and renaming a VLAN updates the LEDs and cables that use it.
+- **Undo / redo** (Ctrl+Z / Ctrl+Y), a 1, 5 or 10 px grid, zoom, and a **full screen** mode with the settings in a side column.
+
+Every change is checked with the card's own validation before it is written: a change the card would reject is not applied, and the editor shows why.
+
+> Saving from the visual editor rewrites the YAML: comments and custom formatting (flow style, key order, blank lines) are not kept. Keep a copy if you rely on them.
 
 ## Documentation
 

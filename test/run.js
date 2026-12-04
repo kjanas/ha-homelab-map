@@ -12,6 +12,10 @@ const [yamlFile = path.join(here, "scenes", "demo.yaml"), statesFile = path.join
 fs.mkdirSync(out, { recursive: true });
 const config = path.join(out, "check-config.json");
 fs.writeFileSync(config, JSON.stringify(parse(fs.readFileSync(yamlFile, "utf8"))));
+const scenes = path.join(out, "editor-scenes.json");
+const sceneDirs = [path.join(here, "scenes"), path.join(here, "scenes", "docs")];
+const sceneFiles = sceneDirs.flatMap((dir) => fs.readdirSync(dir).filter((f) => f.endsWith(".yaml")).map((f) => path.join(dir, f)));
+fs.writeFileSync(scenes, JSON.stringify(Object.fromEntries(sceneFiles.map((f) => [path.relative(here, f), parse(fs.readFileSync(f, "utf8"))]))));
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -38,6 +42,7 @@ const suites = [
   ["check", await run("check", { CFG: config, STATES: statesFile }), (lines) => lines.includes("ALL PASSED")],
   ["zoom", await run("zoom"), (lines) => lines.some((line) => line.startsWith("ok "))],
   ["register", await run("register"), (lines) => lines.some((line) => line.startsWith("ok "))],
+  ["editor", await run("editor", { SCENES: scenes }), (lines) => lines.includes("ALL PASSED")],
 ];
 
 let failed = false;

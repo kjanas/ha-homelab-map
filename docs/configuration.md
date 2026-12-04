@@ -15,6 +15,7 @@
 - [Icon colour](#icon_color)
 - [background](#background)
 - [debug](#debug)
+- [Visual editor](#visual-editor)
 - [Errors](#errors)
 
 Complete, ready-to-copy setups are in [Examples](examples.md).
@@ -1208,6 +1209,17 @@ The built-in backgrounds are mixed from the card's background colour in your Hom
   412, 260 · router: 361, 63
   router_cpu
   ```
+
+## Visual editor
+
+The card editor opens in a visual mode that writes the same YAML: drag items, resize them with the handle at their bottom-right corner, Shift+click from a selected device to another device or port to draw a data cable, and edit every option of the selected item, cable or the card in the side panel. Use **Show code editor** in the dialog to switch to YAML.
+
+- Every change is checked with the card's validation first; a change that would make the configuration invalid is not applied, and the message below the map says why.
+- Rack devices and fan panels snap to half units and move with the **Up** and **Down** keys only.
+- Hover the map to read the coordinates under the cursor in its bottom-right corner, like the [debug](#debug) overlay.
+- Saving from the visual editor rewrites the YAML, so comments and custom formatting are not kept.
+
+See the [README](../README.md#visual-editor) for every gesture and shortcut.
 
 ## Errors
 
