@@ -1120,8 +1120,6 @@ const placeItems = (items, origin, out, group = null, parent = null, owner = nul
 
 class HaHomelabMap extends HTMLElement {
   static version = VERSION;
-  // Shared with the visual editor (ha-homelab-map-editor.js) so that it places, validates and connects
-  // items exactly like the card does.
   static editorKit = Object.freeze({
     version: VERSION,
     ITEM_KEYS,
@@ -1265,8 +1263,16 @@ class HaHomelabMap extends HTMLElement {
   }
 
   static async getConfigElement() {
-    await import(new URL(`./${CARD_TYPE}-editor.js?v=${VERSION}`, import.meta.url).href);
-    return document.createElement(`${CARD_TYPE}-editor`);
+    const file = `${CARD_TYPE}-editor.js`;
+    try {
+      await import(new URL(`./${file}?v=${VERSION}`, import.meta.url).href);
+      const editor = customElements.get(`${CARD_TYPE}-editor`);
+      if (editor?.version !== VERSION) throw new Error(`found version ${editor?.version ?? "none"}, expected ${VERSION}`);
+      return document.createElement(`${CARD_TYPE}-editor`);
+    } catch (error) {
+      warnOnce(`editor:${file}`, `visual editor unavailable (${file}: ${error?.message ?? error}) – using the code editor`);
+      return undefined;
+    }
   }
 
   static getStubConfig() {

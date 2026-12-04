@@ -13,7 +13,7 @@ A Lovelace card (`type: custom:ha-homelab-map`) that draws a homelab:
 
 Everything is placed by hand with pixel coordinates. The card does no automatic layout, so you must compute positions yourself, and you can only compute them correctly with the geometry below.
 
-The card editor also has a visual mode (drag, resize, draw cables) that writes the same YAML with the same rules. If the user has moved things there, ask them for the current YAML (the editor's code view) before proposing changes.
+The card editor also has a visual mode (drag, resize, draw cables) that writes the same YAML with the same rules. If the user has moved things there, ask them for the current YAML (**Show code editor** in Home Assistant's card dialog) before proposing changes. Saving from the visual editor drops YAML comments and reformats the file (key order, flow style, blank lines), so never rely on comments to carry information between edits, and don't be surprised when the layout of the YAML changes.
 
 ## Hard rules (the card rejects configs that break them)
 
@@ -207,8 +207,8 @@ Width = icon (`round(size × 1.25)`) + the reserved text. The icon and value are
    - `start` works when the first segment is long enough.
    - Use a percentage to move the text past obstacles, such as a rack rail.
    - Use `rates_placement` to keep the text off neighbouring cables.
-6. **Have the user switch on Debug.** The overlay shows a 10/50 px grid and, when hovering, the coordinates on the map and inside the device under the cursor, and on a second line the id of the item under the cursor (badge, chip, port, LED, disk, line…). Ask them to read off coordinates instead of guessing visually.
-7. **Change one thing at a time,** and keep the rest of the config byte-for-byte unchanged. Users iterate visually.
+6. **Have the user switch on Debug.** The overlay shows a 10/50 px grid and, when hovering, the coordinates on the map and inside the device under the cursor, and on a second line the id of the item under the cursor (badge, chip, port, LED, disk, line…). Ask them to read off coordinates instead of guessing visually. Alternatively, they can drag the item into place in the visual editor (it shows the map coordinates under the cursor) and send you the resulting YAML.
+7. **Change one thing at a time:** change only what was asked and leave the rest as it is. Users iterate visually.
 
 ## Recipes
 

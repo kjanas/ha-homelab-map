@@ -4,11 +4,12 @@
 
 ### Features
 
-- Visual editor: the card editor shows the map with an editing layer. Drag items (rack devices snap to half units, invalid positions are refused), resize them, draw cables with Shift+click, move waypoints and reconnect cable ends by drag and drop, and edit every option in forms generated from the card's own key lists. Undo/redo, grid, zoom and a full-screen mode are included. The editor lives in `ha-homelab-map-editor.js`, next to the card, and is only loaded when the editor opens; it places and validates items with the card's own functions, so YAML written by it follows the same rules.
+- Visual editor: the card editor shows the map with an editing layer. Drag items (rack devices snap to half units), resize them, draw cables with Shift+click, move waypoints and reconnect cable ends by drag and drop, and edit every option in forms generated from the card's own key lists. Undo/redo, grid, zoom and a full-screen mode are included. Every change is validated with the card's own rules before it is written, and a refused change says why. The editor lives in `ha-homelab-map-editor.js`, next to the card, and is only loaded when the editor opens; if that file is missing or from another version, the card falls back to the code editor.
 
 ### Development
 
-- `test/editor.js` checks that the editor only offers keys the card accepts, that every new item it creates is valid, and its rack-unit, anchor and id helpers.
+- `test/editor.js` checks that the editor only offers keys the card accepts and labels every field, that every new item it creates is valid, that its forms read every scene back unchanged, and its rename, delete, duplicate, reorder, reverse, VLAN rename and half-filled pair logic.
+- A release now bumps `VERSION` in both `ha-homelab-map.js` and `ha-homelab-map-editor.js`; a test fails if they differ.
 
 ## 1.3.0
 

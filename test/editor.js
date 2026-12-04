@@ -1,7 +1,6 @@
 load(H + "/harness.js");
 loadString(readFile(CARD).replace(/import\.meta\.url/g, '"file:///x.js"'));
 customElements.get = (name) => Cards[name];
-// the editor is an ES module: run it in its own scope and keep what it exports
 const source = readFile(CARD.replace(/ha-homelab-map\.js$/, "ha-homelab-map-editor.js"));
 const exported = [...source.matchAll(/^export (?:const|class|function\*?) (\w+)/gm)].map((m) => m[1]);
 loadString(`globalThis.ED = (() => {\n${source.replace(/^export /gm, "")}\nreturn { ${exported.join(", ")} };\n})();`);
@@ -22,6 +21,7 @@ const valid = (config) => {
 };
 
 check(kit.version === Cards["ha-homelab-map"].version, "editorKit carries the card version");
+check(ED.HaHomelabMapEditor.version === kit.version, "the editor has the card's version", ED.HaHomelabMapEditor.version);
 check(
   ["placeItems", "edgeAnchor", "roundedPath", "validateConfig"].every((f) => typeof kit[f] === "function"),
   "editorKit exposes the card's geometry and validation",
@@ -50,7 +50,7 @@ const config = { vlans: { LAN: "#6c9cda" }, items: [{ type: "group", id: "g", at
 const fieldKeys = (schema) => schema.flatMap((f) => (f.schema ? fieldKeys(f.schema) : [f.name]));
 const PAIRS = { at_x: "at", at_y: "at", size_w: "size", size_h: "size" };
 for (const type of Object.keys(kit.ITEM_KEYS)) {
-  const names = [...new Set(fieldKeys(ED.itemSchema(type, config, { objectRefs: new Set() })).map((k) => PAIRS[k] ?? k))];
+  const names = [...new Set(fieldKeys(ED.itemSchema(type, config)).map((k) => PAIRS[k] ?? k))];
   const allowed = kit.ITEM_KEYS[type].filter((k) => k !== "type" && k !== "items");
   const extra = names.filter((k) => !allowed.includes(k));
   const missing = allowed.filter((k) => !names.includes(k));
@@ -92,5 +92,207 @@ check(
 );
 ED.dropReferences(map, new Set(["storage", "group1"]));
 check(map.datalines === undefined && map.items[1].toggle === undefined, "dropReferences removes the lines and toggles of deleted items");
+
+const clone = (value) => JSON.parse(JSON.stringify(value));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+for (
+  const [kind, schema] of [
+    ...Object.keys(kit.ITEM_KEYS).map((type) => [type, ED.itemSchema(type, config)]),
+    ["dataline", ED.lineSchema("data", config)],
+    ["powerline", ED.lineSchema("power", config)],
+    ["card", ED.cardSchema()],
+  ]
+) {
+  const unlabelled = fieldKeys(schema).filter((name) => !ED.LABELS[name]);
+  check(!unlabelled.length, `every ${kind} field has a label`, unlabelled.join(", "));
+}
+const cardNames = fieldKeys(ED.cardSchema()).map((k) => k.replace(/^toggles_at_[xy]$/, "toggles_at"));
+const cardEditable = kit.CARD_KEYS.filter((k) =>
+  !["type", "items", "datalines", "powerlines", "view_layout", "grid_options", "layout_options", "visibility", "card_mod"].includes(k)
+);
+check(cardEditable.every((k) => cardNames.includes(k)), "the card form covers every card option");
+
+const attr = { entity: "sensor.sw", attribute: "rx_rate", unit: "Mbit/s" };
+const selectorOf = (schema, name) => schema.find((f) => f.name === name)?.selector;
+check(!!selectorOf(ED.itemSchema("badge", config, { entity: attr }), "entity").object, "an item entity read from an attribute is edited as an object");
+check(!!selectorOf(ED.itemSchema("badge", config, { entity: "sun.sun" }), "entity").entity, "an item entity id uses the entity picker");
+const lineWithAttrs = { rx: attr, tx: "sensor.tx", status: { entity: "sensor.sw", attribute: "link" } };
+check(!!selectorOf(ED.lineSchema("data", config, lineWithAttrs), "rx").object, "a cable rx read from an attribute is edited as an object");
+check(!!selectorOf(ED.lineSchema("data", config, lineWithAttrs), "tx").entity, "a cable tx entity id uses the entity picker");
+check(!!selectorOf(ED.lineSchema("data", config, lineWithAttrs), "status").object, "a cable status read from an attribute is edited as an object");
+check(!!selectorOf(ED.lineSchema("data", config, {}), "status").text, "a plain cable status is a text field");
+const deviceTypes = ED.lineSchema("data", { items: [{ type: "endpoint", id: "e" }, { type: "chip", id: "c" }] })
+  .find((f) => f.name === "start_device").selector.select.options.map((o) => o.value);
+check(same(deviceTypes, ["", "e"]), "cable ends offer the card's device types only", deviceTypes);
+
+// every item, cable and card form of every scene reads back without a change
+let roundTrips = 0;
+const scenes = JSON.parse(readFile(SCENES));
+for (const [name, scene] of Object.entries(scenes)) {
+  if (valid(scene)) continue;
+  const draft = clone(scene);
+  ED.walkItems(scene.items, (item) => {
+    ED.formToItem(draft, item.id, clone(ED.itemToForm(ED.findItem(draft, item.id).item)));
+    roundTrips++;
+  });
+  for (const list of ["datalines", "powerlines"]) {
+    for (const line of scene[list] || []) {
+      ED.formToLine(draft, line.id, clone(ED.lineToForm(ED.findLine(draft, line.id).line)));
+      roundTrips++;
+    }
+  }
+  ED.formToCard(draft, clone(ED.cardToForm(draft)));
+  check(same(draft, scene), `the forms read back ${name} unchanged`);
+}
+check(roundTrips > 100, `form round trips cover the scenes (${roundTrips})`);
+
+// a small map for the stateful operations
+const base = () => ({
+  vlans: { LAN: "#6c9cda", IoT: "#66b771" },
+  items: [
+    {
+      type: "rack",
+      id: "rack",
+      at: [20, 20],
+      units: 4,
+      items: [
+        {
+          type: "rackdevice",
+          id: "sw",
+          u: 1,
+          items: [{ type: "ports", id: "sw_ports", at: [100, 4], items: [{ type: "port", id: "p1", at: [0, 0], state: "active" }] }],
+        },
+        { type: "rackdevice", id: "srv", u: 2, units: 2 },
+      ],
+    },
+    { type: "device", id: "nas", at: [420, 40], size: [120, 60], items: [{ type: "led", id: "led", at: [4, 4], vlan: "IoT" }] },
+    { type: "group", id: "g", at: [420, 120], items: [] },
+    { type: "badge", id: "b", at: [420, 160], entity: "sun.sun", icon: "none", toggle: "g" },
+  ],
+  datalines: [
+    { id: "a", start_port: "p1", start_edge: "top", end_device: "nas", end_edge: "left", points: [[150, 10], [400, 10]], vlans: ["LAN", "IoT"] },
+    { id: "b2", start_device: "srv", start_edge: "right", end_device: "nas", end_edge: "bottom", flow: "forward", rx: "sensor.rx", tx: attr, rates_at: 30 },
+  ],
+  powerlines: [{ id: "pw", start_device: "srv", start_edge: "left", end_device: "nas", end_edge: "top", points: [[10, 80], [10, 5]] }],
+});
+check(!valid(base()), "the test map is valid", valid(base()));
+
+let m = base();
+const nasForm = ED.itemToForm(ED.findItem(m, "nas").item);
+ED.formToItem(m, "nas", { ...nasForm, id: "storage" });
+check(
+  ED.findItem(m, "storage") && m.datalines.every((l) => l.end_device === "storage") && m.powerlines[0].end_device === "storage" && !valid(m),
+  "renaming an item in its form follows the cables",
+);
+ED.formToItem(m, "g", { ...ED.itemToForm(ED.findItem(m, "g").item), id: "containers" });
+check(m.items[3].toggle === "containers", "renaming a group follows the badge toggle");
+m = base();
+ED.formToItem(m, "nas", { ...nasForm, id: "srv" });
+check(/duplicate id/.test(valid(m)), "renaming to an id in use is rejected by validation", valid(m));
+m = base();
+ED.formToItem(m, "nas", { ...nasForm, id: "  " });
+check(!!valid(m), "an empty id is rejected by validation");
+
+m = base();
+check(!!ED.formToItem(m, "nas", { ...nasForm, size_w: undefined }).error, "a half-filled size is refused");
+check(same(m, base()), "a refused half pair leaves the item unchanged");
+check(!!ED.formToItem(m, "nas", { ...nasForm, at_y: "" }).error, "a half-filled position is refused");
+ED.formToItem(m, "nas", { ...nasForm, size_w: undefined, size_h: undefined });
+check(ED.findItem(m, "nas").item.size === undefined && !!valid(m), "clearing both size fields removes the size, and validation catches the missing size");
+m = base();
+ED.formToItem(m, "nas", { ...nasForm, size_w: 150, size_h: "80" });
+check(same(ED.findItem(m, "nas").item.size, [150, 80]), "a filled pair is written as numbers");
+m = { ...base(), vlan_toggle: true, toggles_at: [10, 10] };
+ED.formToCard(m, { ...ED.cardToForm(m), toggles_at_x: undefined, toggles_at_y: "" });
+check(m.toggles_at === undefined, "emptying both switches panel fields removes toggles_at");
+m = { ...base(), vlan_toggle: true, toggles_at: [10, 10] };
+check(!!ED.formToCard(m, { ...ED.cardToForm(m), toggles_at_x: undefined }).error, "a half-filled switches panel position is refused");
+m = { ...base(), vlan_toggle: true, toggles_at: [10, 10] };
+ED.formToCard(m, { ...ED.cardToForm(m), vlan_toggle: false });
+check(/toggles_at/.test(valid(m)), "switching off every switch while toggles_at is set is caught by validation");
+
+m = base();
+ED.formToCard(m, { ...ED.cardToForm(m), vlans: { LAN: "#6c9cda", Things: "#66b771" } });
+check(ED.findItem(m, "led").item.vlan === "Things" && same(m.datalines[0].vlans, ["LAN", "Things"]) && !valid(m), "renaming a VLAN follows LEDs and cables");
+m = base();
+ED.formToCard(m, { ...ED.cardToForm(m), vlans: { LAN: "#6c9cda" } });
+check(/unknown VLAN/.test(valid(m)), "deleting a VLAN in use is caught by validation", valid(m));
+
+m = base();
+check(!!ED.formToLine(m, "a", { ...ED.lineToForm(m.datalines[0]), points: "150,10 400" }).error, "malformed waypoints are refused");
+ED.formToLine(m, "a", { ...ED.lineToForm(m.datalines[0]), points: "150,10; 400,20", id: "uplink" });
+check(same(m.datalines[0].points, [[150, 10], [400, 20]]) && m.datalines[0].id === "uplink", "waypoints and the id are written from the cable form");
+m = base();
+ED.formToLine(m, "a", { ...ED.lineToForm(m.datalines[0]), end_device: undefined, end_edge: undefined, points: "150,10" });
+check(!valid(m), "an open end with one point stays valid", valid(m));
+ED.formToLine(m, "a", { ...ED.lineToForm(m.datalines[0]), points: "" });
+check(/at least one point/.test(valid(m)), "removing the last point of an open end is caught by validation", valid(m));
+
+m = base();
+ED.removeItem(m, "sw");
+check(
+  !ED.findItem(m, "sw") && !ED.findItem(m, "p1") && m.datalines.length === 1 && m.datalines[0].id === "b2" && !valid(m),
+  "deleting an item removes its children and their cables",
+);
+m = base();
+ED.removeItem(m, "g");
+check(m.items[2].toggle === undefined && !valid(m), "deleting a group removes the badge toggle");
+m = base();
+ED.removeLine(m, "pw");
+check(m.powerlines === undefined && !valid(m), "deleting the last power cable removes the list");
+
+m = base();
+const dup = ED.duplicateItem(m, "sw");
+const copy = ED.findItem(m, dup.id);
+check(
+  dup.id === "sw_2" && copy.item.u === 4 && copy.item.items[0].id === "sw_ports_2" && copy.item.items[0].items[0].id === "p1_2" && !valid(m),
+  "duplicating gives new ids to the copy and its children and a free unit",
+  JSON.stringify(copy?.item),
+);
+check(!!ED.duplicateItem(m, "srv").error, "duplicating into a full rack is refused");
+m = base();
+const dupLine = ED.duplicateLine(m, "a");
+check(dupLine.id === "a_2" && m.datalines[1].id === "a_2" && !valid(m), "duplicating a cable inserts it after the original");
+m = base();
+check(ED.reorderItem(m, "g", -1) && m.items[1].id === "g" && !ED.reorderItem(m, "rack", -1), "reordering moves within the list and stops at the ends");
+
+m = base();
+const added = ED.addItem(m, "rackdevice", "rack");
+check(ED.findItem(m, added.id)?.item.u === 4 && !valid(m), "a new rack device goes to the first free unit");
+check(!!ED.addItem(m, "rackdevice", "rack").error, "adding a rack device to a full rack is refused");
+m = base();
+const port = ED.addItem(m, "port", "sw_ports");
+check(port.id === "port" && same(ED.findItem(m, "port").item.at, [14, 0]) && !valid(m), "a new port is placed after the last one");
+m = base();
+const ports = ED.addItem(m, "ports", "nas");
+check(ED.findItem(m, ports.id).item.items[0].id === "ports_1" && !valid(m), "a new ports container comes with a valid port");
+
+m = base();
+ED.reverseLine(m.datalines[1]);
+const rev = m.datalines[1];
+check(
+  rev.start_device === "nas" && rev.end_device === "srv" && rev.start_edge === "bottom" && rev.flow === "reverse" && rev.rx === attr &&
+    rev.tx === "sensor.rx" &&
+    rev.rates_at === 70,
+  "reversing a cable keeps its flow direction, rates position and rx/tx",
+  JSON.stringify(rev),
+);
+ED.reverseLine(rev);
+check(same(rev, base().datalines[1]), "reversing twice restores the cable");
+const ends = { id: "x", start_device: "nas", end_device: "srv", start_edge: "left", end_edge: "left", rates_at: "start", rx: "sensor.a" };
+ED.reverseLine(ends);
+check(ends.rates_at === "end" && ends.tx === "sensor.a" && ends.rx === undefined, "reversing moves start/end rates and a single rx");
+
+m = base();
+const toPower = ED.switchLineKind(m, "b2");
+check(!toPower.error && m.powerlines.length === 2 && !m.powerlines[1].rx && !valid(m), "making a power cable keeps only the power keys");
+m = base();
+ED.formToLine(m, "a", { ...ED.lineToForm(m.datalines[0]), end_device: undefined, end_edge: undefined, points: "150,10" });
+check(!!ED.switchLineKind(m, "a").error, "an open cable cannot become a power cable");
+
+check(ED.changedField({ a: 1, b: "x" }, { a: 1, b: "xy" }) === "b", "changedField names the one field that changed");
+check(ED.changedField({ a: 1, b: "x" }, { a: 2, b: "xy" }) === null, "changedField gives nothing when several fields change");
+check(ED.changedField({ a: [1, 2] }, { a: [1, 2] }) === null, "changedField compares values");
 
 print(failed ? `FAILED ${failed}` : "ALL PASSED");
