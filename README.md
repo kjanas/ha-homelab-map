@@ -17,10 +17,11 @@
 
 Homelab Map is a Lovelace card that draws your racks, servers, switches and cables, and brings them to life with Home Assistant data: live values, link and port states, container status, disk health, fans, and animated network and power cables whose speed follows real traffic.
 
-You place everything yourself with pixel coordinates, so the map looks exactly like your setup – no auto-layout to fight with.
+You place everything yourself with pixel coordinates, so the map looks exactly like your setup – no auto-layout to fight with. Drag things into place in the [visual editor](#visual-editor), or write the YAML by hand.
 
 ## Features
 
+- **Visual editor** – drag and resize items, draw and reconnect cables, and edit every option in forms, with undo/redo, grid, zoom and full screen. Every change is checked with the card's own rules and written back to the same YAML.
 - **Racks and devices** – 19" racks with rackdevices placed by U (half-U heights and half-width devices side by side), free-standing devices and small endpoints; frames turn orange or red from any status entity.
 - **Live values** – badges with icons, fixed widths so rows never jump, and colour thresholds (e.g. CPU above 80 % orange, above 90 % red).
 - **Entities or attributes** – every value can come from an entity's state or from one of its attributes, for integrations that report e.g. a switch port's rates as attributes.
@@ -108,6 +109,8 @@ Replace the entity ids with your own, then turn on the **Debug** switch: it show
 ## Visual editor
 
 YAML stays the reference, but the card editor now opens in a visual mode: the map is shown with an editing layer on top, and every change is written back to the same YAML. To edit the YAML directly, use **Show code editor** in the dialog, as with any card.
+
+![Visual editor](https://raw.githubusercontent.com/kjanas/ha-homelab-map/main/docs/assets/visual-editor.gif)
 
 - **Move** an item by dragging it. Nested items stay relative to their parent. **Alt** moves freely, the arrow keys nudge by 1 px (**Shift**: 10 px).
 - **Rack devices and fan panels** move and resize in half units: drag them, or use **Up** and **Down** (half a unit per press). **Left**, **Right**, **Shift** and **Alt** have no effect on them.
