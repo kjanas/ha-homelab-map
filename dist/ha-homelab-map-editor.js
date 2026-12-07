@@ -1,6 +1,6 @@
 const CARD_TYPE = "ha-homelab-map";
 const EDITOR_TYPE = `${CARD_TYPE}-editor`;
-const VERSION = "1.4.8";
+const VERSION = "1.4.9";
 const SVG_NS = "http://www.w3.org/2000/svg";
 const HISTORY = 100;
 const SNAPS = [1, 5, 10];
@@ -181,6 +181,10 @@ export const PLACED = "Chips in a drawer are placed by the drawer – change its
 export const canResize = (config, item) => RESIZABLE.includes(item.type) && !inDrawer(config, item);
 
 export const dragMode = (config, item) => (inDrawer(config, item) ? "placed" : "move");
+
+const ROLLED_IN = "Hidden in a closed drawer: ";
+
+export const rolledInNote = (id, drawer) => `${ROLLED_IN}'${id}' is in '${drawer}', framed on the map – edit it in the form.`;
 
 export const placedMove = (drag) => {
   if (drag.moved) return null;
@@ -1005,10 +1009,11 @@ export class HaHomelabMapEditor extends HTMLElement {
     const target = this.#selected();
     if (!target) return;
     if (s.kind === "item") {
-      const box = this.#boxes.get(target.id);
-      if (!box || box.rolledIn) return;
+      const own = this.#boxes.get(target.id);
+      const box = own?.rolledIn ? this.#boxes.get(own.group) : own;
+      if (!box) return;
       svgEl("rect", { class: `sel${this.#drag?.bad ? " bad" : ""}`, x: box.x - 2, y: box.y - 2, width: box.w + 4, height: box.h + 4, rx: 3 }, ovl);
-      if (canResize(this.#config, target)) {
+      if (box === own && canResize(this.#config, target)) {
         svgEl(
           "rect",
           { class: "hdl rz", "data-h": "resize", x: box.x + box.w - HANDLE / 2, y: box.y + box.h - HANDLE / 2, width: HANDLE, height: HANDLE },
@@ -1255,6 +1260,9 @@ export class HaHomelabMapEditor extends HTMLElement {
     this.#setSelection(sel);
     this.#drawOverlay();
     this.#renderPanel();
+    const box = sel?.kind === "item" ? this.#boxes.get(sel.id) : null;
+    if (box?.rolledIn) this.#flash(rolledInNote(sel.id, box.group));
+    else if (this.#error.textContent.startsWith(ROLLED_IN)) this.#error.hidden = true;
   }
 
   #key(ev) {

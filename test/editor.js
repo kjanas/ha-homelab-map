@@ -385,6 +385,11 @@ check(ED.changedField({ a: [1, 2] }, { a: [1, 2] }) === null, "changedField comp
   const form = ED.itemToForm(cfg.items[0]);
   const result = ED.formToItem(cfg, "dr", { ...form, grid_rows: 1, grid_cols: 2 });
   check(/3 chips do not fit in 1 × 2/.test(result?.error ?? ""), "shrinking a drawer grid below its chips is refused with a clear message");
+  check(
+    ED.formToItem(cfg, "dr", { ...form, grid_rows: 1, grid_cols: 3 }) === true && same(cfg.items[0].grid, [1, 3]),
+    "a drawer grid exactly as big as its chips is accepted",
+  );
+  check(ED.rolledInNote("c1", "dr").includes("'c1' is in 'dr'"), "a chip picked inside a closed drawer names its drawer");
 }
 {
   const cfg = { items: [] };

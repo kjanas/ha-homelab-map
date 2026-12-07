@@ -5,11 +5,16 @@ const motionPref = { matches: false };
 window.matchMedia = () => motionPref;
 window.innerHeight = 900;
 var frames = [],
+  frameIds = new Map(),
   requestAnimationFrame = (f) => {
     frames.push(f);
-    return frames.length;
+    frameIds.set(frameIds.size + 1, f);
+    return frameIds.size;
   },
-  cancelAnimationFrame = () => {},
+  cancelAnimationFrame = (id) => {
+    const at = frames.indexOf(frameIds.get(id));
+    if (at >= 0) frames.splice(at, 1);
+  },
   performance = { now: () => 0 },
   setTimeout = () => 1,
   clearTimeout = () => {};
@@ -1517,8 +1522,11 @@ try {
     click();
     const old = frame();
     const before = old.attrs.width;
+    const cancel = cancelAnimationFrame;
+    cancelAnimationFrame = () => {};
     pc.setConfig({ ...cfg });
     pc.hass = { states: {} };
+    cancelAnimationFrame = cancel;
     let thrown = "";
     try {
       for (let i = 0; i < 3; i++) for (const f of frames.splice(0)) f(1000);
@@ -1580,6 +1588,12 @@ try {
   bc.hass = { states: {} };
   const box = bc.shadowRoot.querySelectorAll("svg").find((el) => el.attrs.viewBox)?.attrs.viewBox.split(" ").map(Number);
   check("map bounds reserve the open drawer", `${box[0] + box[2] >= 362} ${box[1] + box[3] >= 132}`, "true true");
+  const ec = new CardClass();
+  ec.setConfig({ items: [{ type: "chip", id: "c0", at: [0, 0], size: 20, image: "/a.svg" }, DR([DC("c1")], { at: [200, 100], size: 32, grid: [2, 4] })] });
+  ec.hass = { states: {} };
+  const [x, y, w, h] = ec.shadowRoot.querySelectorAll("svg").find((el) => el.attrs.viewBox).attrs.viewBox.split(" ").map(Number);
+  const margin = -2 - x;
+  check("map bounds reserve the whole open frame, also its empty cells", `${x + w - margin} ${y + h - margin}`, "362 164");
 }
 {
   const wc = new CardClass();
@@ -1630,6 +1644,52 @@ try {
   check("drawer: a down chip in a closed drawer keeps the animation running", `${idle} ${frames.length > 0}`, "0 true");
   fc.disconnectedCallback();
   frames.splice(0);
+}
+{
+  const mk = (chip) => {
+    const card = new CardClass();
+    card.setConfig({ items: [DR([chip, DC("c2")], { size: 32 })] });
+    card.hass = { states: S({ "binary_sensor.u": "on" }) };
+    for (let i = 0; i < 3; i++) for (const f of frames.splice(0)) f(0);
+    const frame = () => card.shadowRoot.querySelectorAll("rect").find((r) => r.parentNode && /\bdrawer\b/.test(r.parentNode.attrs.class || ""));
+    const button = card.shadowRoot.querySelectorAll("g").find((g) => g.dataset && g.dataset.drawer === "dr");
+    const click = () =>
+      card.shadowRoot.querySelectorAll("ha-card")[0].dispatch("click", { target: { closest: () => button }, stopPropagation() {}, preventDefault() {} });
+    const run = (t) => {
+      for (const f of frames.splice(0)) f(t);
+    };
+    return { card, frame, click, run };
+  };
+  const up = mk({ ...DC("c1"), update_entity: "binary_sensor.u" });
+  const idle = frames.length;
+  up.click();
+  up.run(1000);
+  check("drawer: rolling out a chip with an update starts the animation loop", `${idle} ${frames.length > 0}`, "0 true");
+  up.card.disconnectedCallback();
+  frames.splice(0);
+  const plain = mk(DC("c1"));
+  plain.click();
+  plain.run(110);
+  const during = calls;
+  plain.run(110);
+  const stepDrew = calls > during;
+  const end = calls;
+  plain.run(1000);
+  check("drawer: every roll-out step and the last one redraw the canvas", `${stepDrew} ${calls > end} ${plain.frame().attrs.width}`, "true true 98");
+  const rev = mk(DC("c1"));
+  rev.click();
+  rev.run(110);
+  const mid = Number(rev.frame().attrs.width);
+  rev.click();
+  const pending = frames.length;
+  rev.run(240);
+  const closed = rev.frame().attrs.width;
+  rev.run(1000);
+  check(
+    "drawer: a second click mid-way replaces the roll-out and takes only the way back",
+    `${mid > 32 && mid < 98} ${pending} ${closed} ${rev.frame().attrs.width} ${frames.length}`,
+    "true 1 32 32 0",
+  );
 }
 {
   const writes = {};
