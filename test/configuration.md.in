@@ -93,7 +93,7 @@ Any other key is rejected with `unknown property`, except the ones the dashboard
 | [`endpoint`](#endpoint) | `at` | 32 × 32 | chip, label | the map |
 | [`badge`](#badge), [`chip`](#chip), [`led`](#led), [`label`](#label) | `at` | own | – | the map, a rack, a device, a group (chip and label also an endpoint, chip also a drawer) |
 | [`group`](#group) | `at` | – | badge, chip, led, label, fan | the map, a rack, a device |
-| [`drawer`](#drawer) | `at` | `size`, opens to fit its chips | chip | the map, a rack, a device |
+| [`drawer`](#drawer) | `at` | `size`, opens to fit its chips | chip | the map, a rack, a device, a rack device |
 | [`ports`](#ports-and-port) | `at` | – | port | the map, a rack, a device |
 | [`pool`](#pool-hdd-ssd-bay) | `at` | `size` | hdd, ssd, bay | the map, a rack, a device |
 | [`hdd`, `ssd`, `bay`](#pool-hdd-ssd-bay) | `at` | 27 × 36 | – | the map, a rack, a device, a pool |
@@ -365,9 +365,11 @@ With `grid`, the chips fill rows from left to right, and the drawer opens to a r
 
 {{scene:drawer_small}}
 
-Closed, the drawer is a circle with its icon. The small number at the lower right counts its chips with an update, and a blinking **red** ring around the circle means at least one hidden chip is down. Once open, each chip shows its own rings:
+Closed, the drawer is a circle with its icon. The small number at the lower right counts its chips with an update, and a blinking **red** ring around the circle means at least one hidden chip is down. Here the two drawers above, closed:
 
 {{image:drawer_closed}}
+
+Once open, each chip shows its own rings again, as in the screenshots above.
 
 | Option | Default | Description |
 | --- | --- | --- |
