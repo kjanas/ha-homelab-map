@@ -52,6 +52,7 @@ fit_viewport: false
 vlan_toggle: true
 power_toggle: true
 animation_toggle: true
+gauge_toggle: true
 debug_toggle: true
 toggles_at: [860, 20]
 debug: false
@@ -72,7 +73,7 @@ powerlines: []
 | `line_radius` | `6` | Radius of every line corner, in px |
 | `scale` | `1` | Zoom of the whole map: `1.5` = 150 %. The map never gets wider than the card; zoom in with a pinch or ctrl/⌘ + wheel for more |
 | `fit_viewport` | `false` | Make the map as tall as the browser window (below the card's top edge); `scale` is then ignored |
-| `vlan_toggle`, `power_toggle`, `animation_toggle`, `debug_toggle` | `false` | Show the **VLANs**, **Power**, **Animations** and **Debug** switches – see [Switches](#switches) |
+| `vlan_toggle`, `power_toggle`, `animation_toggle`, `gauge_toggle`, `debug_toggle` | `false` | Show the **VLANs**, **Power**, **Animations**, **Gauges** and **Debug** switches – see [Switches](#switches) |
 | `toggles_at` | top-right corner | `[x, y]` on the map: top-left corner of the switches panel – see [Switches](#switches) |
 | `debug` | `false` | Show the [debug](#debug) overlay. With `debug_toggle`, the starting position of the switch |
 
@@ -477,6 +478,7 @@ From left: idle; CPU above 70 % (orange); memory above 90 % (red); CPU only.
 - A ring turns **orange** from 70 % and **red** from 90 %.
 - A ring is hidden at 0 and while its entity has no number. Both values are in the chip's tooltip.
 - The rings are inside the chip, so the red and green status rings around it work as usual.
+- With `gauge_toggle: true`, a **Gauges** switch hides all gauge rings – see [Switches](#switches).
 - Use sensors that report % of the container's limit, e.g. the CPU and memory-percentage sensors of a Docker monitoring integration.
 
 ### `led`
@@ -673,7 +675,7 @@ Closed, the drawer is a circle with its icon. The small number at the lower righ
 | `chip_size` | `16` | Diameter of every chip in px |
 | `items` | **required** | Chips only, without `at` and `size` |
 
-- Chips sit 4 px apart and start 4 px right of the circle. The open drawer is `size + 4 + columns × chip_size + (columns − 1) × 4 + padding` wide, and as tall as the chips (2 px padding) or `size`, whichever is more.
+- Chips sit 4 px apart and start 4 px right of the circle. The open drawer is as tall as its chips plus 2 px above and below, or `size` if that is more; the chips are centred in that height, with padding `p` above and below. It is `size + 4 + columns × chip_size + (columns − 1) × 4 + p` wide – e.g. `size: 16, chip_size: 15, grid: [2, 14]` opens to 284 × 38.
 - The map always reserves the open size, so opening a drawer never moves anything else – leave that room free.
 - Drawers start closed. Each browser remembers which drawers it has opened.
 - The drawer rolls out and in over 0.35 s; with the **Animations** switch off or reduced motion, it opens at once.
@@ -1214,13 +1216,14 @@ datalines:
 
 ## Switches
 
-`vlan_toggle`, `power_toggle`, `animation_toggle` and `debug_toggle` add switches on a small panel in the top-right corner. When the card is narrower than 520 px (e.g. on a phone), the panel folds into a ⚙ button:
+`vlan_toggle`, `power_toggle`, `animation_toggle`, `gauge_toggle` and `debug_toggle` add switches on a small panel in the top-right corner. When the card is narrower than 520 px (e.g. on a phone), the panel folds into a ⚙ button:
 
 | Switch | Off |
 | --- | --- |
 | **VLANs** | Datalines become static and dimmed; VLAN LEDs stop flickering |
 | **Power** | Powerlines become static and dimmed |
 | **Animations** | Everything stops moving – cables, LEDs, disks and fans – while keeping its colours; chip rings stay lit. Nothing is animated, so the card uses no CPU |
+| **Gauges** | The CPU and memory [gauge](#gauges) rings inside chips are hidden and the logos return to full size |
 | **Debug** | The [debug](#debug) overlay is hidden (on: shown) |
 
 <img src="images/toggles_on.png" width="520" alt="toggles_on">
@@ -1235,7 +1238,7 @@ toggles_at: [860, 20]
 
 The panel follows that point when you zoom or pan, but keeps its size, and it never leaves the card: a point outside the visible area moves it to the nearest edge. On a narrow card the ⚙ button sits at the same point and the panel opens from there.
 
-Each browser remembers its own switch positions. VLANs, Power and Animations start on; Debug starts off (or on, with `debug: true`). The card also stops animating when it is scrolled out of view, when the browser tab is hidden, and when the system asks for reduced motion.
+Each browser remembers its own switch positions. VLANs, Power, Animations and Gauges start on; Debug starts off (or on, with `debug: true`). The card also stops animating when it is scrolled out of view, when the browser tab is hidden, and when the system asks for reduced motion.
 
 ## Pan and zoom
 
@@ -1259,7 +1262,7 @@ font: JetBrains Mono
 
 ## `icon_color`
 
-`icon_color` on the card sets the colour of every MDI icon: endpoints, badges, chips and ports. `icon_color` on one of those items overrides it for that item; on a `ports` container it covers all its ports, and a `port` can override that again.
+`icon_color` on the card sets the colour of every MDI icon: endpoints, badges, chips, drawers and ports. `icon_color` on one of those items overrides it for that item; on a `ports` container it covers all its ports, and a `port` can override that again.
 
 ```yaml
 type: custom:ha-homelab-map

@@ -296,4 +296,45 @@ check(ED.changedField({ a: 1, b: "x" }, { a: 1, b: "xy" }) === "b", "changedFiel
 check(ED.changedField({ a: 1, b: "x" }, { a: 2, b: "xy" }) === null, "changedField gives nothing when several fields change");
 check(ED.changedField({ a: [1, 2] }, { a: [1, 2] }) === null, "changedField compares values");
 
+// drawers
+{
+  const fields = (config, id) => fieldKeys(ED.itemSchema("chip", config, ED.findItem(config, id).item));
+  const dc = (id) => ({ type: "chip", id, icon: "mdi:docker" });
+  const cfg = () => ({
+    items: [
+      { type: "drawer", id: "dr", at: [0, 0], icon: "mdi:docker", grid: [1, 3], items: [dc("c1"), dc("c2")] },
+      { type: "group", id: "g", at: [0, 0], items: [{ ...dc("gc"), at: [0, 0] }] },
+    ],
+  });
+  const a = cfg();
+  const added = ED.addItem(a, "chip", "dr", [0, 0]);
+  const chip = ED.findItem(a, added.id).item;
+  check(!added.error && chip.at === undefined && chip.size === undefined && !valid(a), "a chip added to a drawer has no at or size", JSON.stringify(chip));
+  check(/is full \(1 × 3\)/.test(ED.addItem(a, "chip", "dr", [0, 0]).error || ""), "adding to a full drawer grid says the grid is full");
+  check(/is full/.test(ED.duplicateItem(a, "c1").error || ""), "duplicating in a full drawer grid says the grid is full");
+  const b = cfg();
+  const fresh = ED.addItem(b, "drawer", null, [5, 5]);
+  const seeded = ED.findItem(b, fresh.id).item.items;
+  check(seeded.length === 1 && seeded[0].at === undefined && seeded[0].size === undefined && !valid(b), "a new drawer gets one chip without at or size");
+  const one = { items: [{ type: "drawer", id: "dr", at: [0, 0], icon: "mdi:docker", items: [dc("c1")] }] };
+  check(/needs at least one chip/.test(ED.removeItem(one, "c1").error || "") && one.items[0].items.length === 1, "removing a drawer's last chip is refused");
+  const c = cfg();
+  const f = fields(c, "c1");
+  check(
+    !f.includes("at_x") && !f.includes("size") && fields(c, "gc").includes("at_x") && fields(c, "gc").includes("size"),
+    "drawer chips have no at or size fields",
+  );
+  const form = ED.itemToForm(ED.findItem(c, "dr").item);
+  check(form.grid_rows === 1 && form.grid_cols === 3 && form.grid === undefined, "itemToForm splits grid into rows and columns", JSON.stringify(form));
+  ED.formToItem(c, "dr", { ...form, grid_rows: 2, grid_cols: 2 });
+  check(JSON.stringify(ED.findItem(c, "dr").item.grid) === "[2,2]", "formToItem writes grid from rows and columns");
+  check(/rows and columns/.test(ED.formToItem(c, "dr", { ...form, grid_rows: 2, grid_cols: "" }).error || ""), "a half-filled grid is refused");
+  ED.formToItem(c, "dr", { ...form, grid_rows: "", grid_cols: "" });
+  check(ED.findItem(c, "dr").item.grid === undefined, "clearing rows and columns removes grid");
+  check(
+    ED.formToItem(c, "c1", ED.itemToForm(ED.findItem(c, "c1").item)) === true && ED.findItem(c, "c1").item.at === undefined,
+    "saving a drawer chip's form adds no at",
+  );
+}
+
 print(failed ? `FAILED ${failed}` : "ALL PASSED");

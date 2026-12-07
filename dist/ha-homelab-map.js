@@ -1,5 +1,5 @@
 const CARD_TYPE = "ha-homelab-map";
-const VERSION = "1.4.5";
+const VERSION = "1.4.6";
 
 const RACK = Object.freeze({ unit: 32, width: Math.round((32 * 482.6) / 44.45), cap: 10, inset: 21 });
 const RACK_SIDES = ["left", "right"];
@@ -84,6 +84,7 @@ const TOGGLE_KEYS = {
   data: "ha-homelab-map:animate-vlans",
   power: "ha-homelab-map:animate-power",
   motion: "ha-homelab-map:animate",
+  gauges: "ha-homelab-map:gauges",
   debug: "ha-homelab-map:debug",
 };
 const HIDDEN_GROUPS_KEY = "ha-homelab-map:hidden-groups";
@@ -113,6 +114,7 @@ const CARD_KEYS = [
   "vlan_toggle",
   "power_toggle",
   "animation_toggle",
+  "gauge_toggle",
   "debug_toggle",
   "toggles_at",
   "items",
@@ -325,6 +327,7 @@ const STYLES = `
   .lnk.down { stroke: color-mix(in srgb, var(--error-color, #db4437) 70%, var(--hhm-bg)); stroke-dasharray: 2 6; }
   .lnk.bare { stroke: none; }
   .rates { fill: var(--hhm-text-dim); font-variant-numeric: tabular-nums; }
+  .stage.no-gauges .chip-track, .stage.no-gauges .chip-gauge { display: none; }
   .stage.still-data .lnk.data:not(.down) { stroke: color-mix(in srgb, var(--hhm-text-dim) 35%, var(--hhm-bg)); }
   .stage.still-power .lnk.power { stroke: color-mix(in srgb, #666666 35%, var(--hhm-bg)); }
   .toggles { position: absolute; top: 6px; right: 6px; z-index: 4; display: flex; flex-direction: column; gap: 0; padding: 2px 9px; border-radius: 6px; background: var(--hhm-badge); border: 1px solid var(--hhm-frame-border); }
@@ -858,6 +861,41 @@ const checkDrawer = (item, path) => {
   });
 };
 
+const hasUpdate = (update) => !noData(update) && (UPDATE_STATES.includes(String(update.state).toLowerCase()) || toNumber(update) > 0);
+
+const strokeRing = (ctx, cx, cy, r, cut) => {
+  if (cut) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cx - r - 2, cy - r - 2, 2 * r + 4, 2 * r + 4);
+    ctx.arc(cut.cx, cut.cy, cut.r, 0, 2 * Math.PI);
+    ctx.clip("evenodd");
+  }
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, 2 * Math.PI);
+  ctx.stroke();
+  if (cut) ctx.restore();
+};
+
+const round2 = (v) => Math.round(v * 100) / 100;
+
+const countBadge = (parent, cx, cy, cr, cls = "") => {
+  const g = svgEl("g", cls ? { class: cls } : {}, parent);
+  svgEl("circle", { class: "chip-small", cx, cy, r: cr }, g);
+  const fs = cr * 1.5;
+  const text = svgEl("text", { class: "chip-count", x: cx, y: cy + fs * 0.36, "text-anchor": "middle" }, g);
+  text.style.fontSize = `${fs}px`;
+  g.style.display = "none";
+  return { g, text, cx, cy, r: cr + 0.5, shown: false };
+};
+
+const setCount = (count, value) => {
+  if (count.text.textContent !== value) count.text.textContent = value;
+  const display = value ? "" : "none";
+  if (count.g.style.display !== display) count.g.style.display = display;
+  count.shown = Boolean(value);
+};
+
 const drawerLayout = (item) => {
   const size = item.size ?? DRAWER.size;
   const chip = item.chip_size ?? CHIP.size;
@@ -1126,7 +1164,7 @@ const validateConfig = (config) => {
   const vlans = config.vlans || {};
   if (typeof vlans !== "object" || Array.isArray(vlans)) fail("vlans", "expected a map of name: colour");
   for (const [name, color] of Object.entries(vlans)) if (!isCssColor(color)) fail(`vlans.${name}`, 'expected a colour such as "#6c9cda"');
-  for (const key of ["fit_viewport", "debug", "vlan_toggle", "power_toggle", "animation_toggle", "debug_toggle"]) {
+  for (const key of ["fit_viewport", "debug", "vlan_toggle", "power_toggle", "animation_toggle", "gauge_toggle", "debug_toggle"]) {
     if (config[key] !== undefined && typeof config[key] !== "boolean") fail(key, "expected true or false");
   }
   if (config.background !== undefined && !BACKGROUNDS.includes(config.background) && !isColor(config.background) && !isImageUrl(config.background)) {
@@ -1134,7 +1172,9 @@ const validateConfig = (config) => {
   }
   if (config.toggles_at !== undefined) {
     if (!isPair(config.toggles_at)) fail("toggles_at", "expected [x, y]");
-    if (!["vlan_toggle", "power_toggle", "animation_toggle", "debug_toggle"].some((key) => config[key])) fail("toggles_at", "has no effect without a switch");
+    if (!["vlan_toggle", "power_toggle", "animation_toggle", "gauge_toggle", "debug_toggle"].some((key) => config[key])) {
+      fail("toggles_at", "has no effect without a switch");
+    }
   }
   if (config.font !== undefined && !(typeof config.font === "string" && /^[\w .-]+$/.test(config.font.trim()) && config.font.trim())) {
     fail("font", "expected a font family name such as JetBrains Mono");
@@ -1264,6 +1304,7 @@ class HaHomelabMap extends HTMLElement {
   #ringPaint = null;
   #iconLoader;
   #debugOn = false;
+  #gaugesOn = true;
   #debugLayer = null;
   #debugTip = null;
   #groupEls = new Map();
@@ -1459,6 +1500,7 @@ class HaHomelabMap extends HTMLElement {
       this.#iconWaiting.add(icon);
     }
     this.#iconTimers = new Map();
+    this.#stopDrawers(true);
     this.#applyVisibility();
   }
 
@@ -1804,6 +1846,8 @@ class HaHomelabMap extends HTMLElement {
   }
 
   #resetStage(viewBox) {
+    this.#stopDrawers();
+    this.#drawers = [];
     const { minX, minY, width, height } = viewBox;
     this.#stage.replaceChildren();
     for (const sel of [".fx", ".toggles", ".dbg-tip"]) for (const el of this.#view.querySelectorAll(sel)) el.remove();
@@ -1867,14 +1911,16 @@ class HaHomelabMap extends HTMLElement {
       this.#groupEls.get(p.group).push(p.el);
     }
     this.#drawers = drawers;
+    const chipOf = new Map(this.#chips.map((c) => [c.dev, c]));
     for (const drawer of drawers) {
       for (const item of drawer.items) {
-        item.chip = this.#chips.find((c) => c.dev === item.dev);
+        item.chip = chipOf.get(item.dev);
         if (item.chip) item.chip.drawer = drawer;
       }
       drawer.open = this.#openDrawers.has(drawer.dev.id);
       this.#setDrawer(drawer, drawer.open ? 1 : 0);
     }
+    this.#applyGauges();
     this.#applyGroups();
     this.#debugLayer = null;
     this.#debugTip = null;
@@ -2397,10 +2443,13 @@ class HaHomelabMap extends HTMLElement {
       arc.style.display = "none";
       gauges.push({ kind, entity, arc, length: 2 * Math.PI * gr, dash: "", level: "" });
     }
-    const inner = w * (gauges.length ? GAUGE.inner : CHIP.inner);
+    const inner = w * CHIP.inner;
     const at = (w - inner) / 2;
-    if (dev.image) imageEl({ href: dev.image, x: x + at, y: y + at, width: inner, height: inner }, g);
-    else this.#drawIcon(g, dev.icon, x + at, y + at, inner);
+    const logo = gauges.length ? svgEl("g", {}, g) : g;
+    if (dev.image) imageEl({ href: dev.image, x: x + at, y: y + at, width: inner, height: inner }, logo);
+    else this.#drawIcon(logo, dev.icon, x + at, y + at, inner);
+    const k = GAUGE.inner / CHIP.inner;
+    const logoShrink = gauges.length ? `matrix(${k} 0 0 ${k} ${round2(cx * (1 - k))} ${round2(cy * (1 - k))})` : "";
     const sr = w * CHIP.small;
     const scx = x + r + r * CHIP.smallAt;
     const scy = y + r + r * CHIP.smallAt;
@@ -2408,18 +2457,8 @@ class HaHomelabMap extends HTMLElement {
       svgEl("circle", { class: "chip-small", cx: scx, cy: scy, r: sr }, g);
       imageEl({ href: dev.small_image, x: scx - sr * 0.75, y: scy - sr * 0.75, width: sr * 1.5, height: sr * 1.5 }, g);
     }
-    let count = null;
-    if (dev.small_entity) {
-      const cg = svgEl("g", {}, g);
-      const cr = w * CHIP.count;
-      svgEl("circle", { class: "chip-small", cx: scx, cy: scy, r: cr }, cg);
-      const fs = cr * 1.5;
-      const text = svgEl("text", { class: "chip-count", x: scx, y: scy + fs * 0.36, "text-anchor": "middle" }, cg);
-      text.style.fontSize = `${fs}px`;
-      cg.style.display = "none";
-      count = { g: cg, text, cx: scx, cy: scy, r: cr + 0.5, shown: false };
-    }
-    this.#chips.push({ dev, group, title, count, gauges, cx, cy, r: r + 1, down: false, update: false });
+    const count = dev.small_entity ? countBadge(g, scx, scy, w * CHIP.count) : null;
+    this.#chips.push({ dev, group, title, count, gauges, logo: gauges.length ? logo : null, logoShrink, cx, cy, r: r + 1, down: false, update: false });
     return g;
   }
 
@@ -2499,7 +2538,7 @@ class HaHomelabMap extends HTMLElement {
     chip.down = Boolean(dev.status_entity) && !isUpState(status);
     if (dev.status_entity) this.#checkUpState(dev.status_entity, status);
     const update = dev.update_entity ? this.#state(dev.update_entity) : null;
-    chip.update = this.#hasUpdate(dev);
+    chip.update = hasUpdate(update);
     const parts = [dev.id];
     if (dev.status_entity) parts.push(chip.down ? `down (${status ? status.state : "missing"})` : "up");
     if (chip.update) parts.push("update available");
@@ -2509,11 +2548,7 @@ class HaHomelabMap extends HTMLElement {
       const num = toNumber(raw);
       const unknown = noData(raw) || Number.isNaN(num);
       const show = unknown || num > 0;
-      const value = unknown ? "?" : !show ? "" : num > 99 ? "99+" : String(Math.round(num));
-      if (chip.count.text.textContent !== value) chip.count.text.textContent = value;
-      const display = show ? "" : "none";
-      if (chip.count.g.style.display !== display) chip.count.g.style.display = display;
-      chip.count.shown = show;
+      setCount(chip.count, unknown ? "?" : !show ? "" : num > 99 ? "99+" : String(Math.round(num)));
       parts.push(`${raw?.attributes?.friendly_name || refName(dev.small_entity)}: ${raw ? raw.state : "missing"}`);
     }
     for (const gauge of chip.gauges) parts.push(this.#updateGauge(gauge));
@@ -2522,17 +2557,9 @@ class HaHomelabMap extends HTMLElement {
     if (chip.drawer) this.#setDrawerTitle(chip.drawer);
   }
 
-  #hasUpdate(dev) {
-    const update = dev.update_entity ? this.#state(dev.update_entity) : null;
-    return !noData(update) && (UPDATE_STATES.includes(String(update.state).toLowerCase()) || toNumber(update) > 0);
-  }
-
   #updateDrawer(drawer) {
-    const n = drawer.items.filter((item) => this.#hasUpdate(item.dev)).length;
-    const value = n ? (n > 99 ? "99+" : String(n)) : "";
-    if (drawer.count.text.textContent !== value) drawer.count.text.textContent = value;
-    const display = n ? "" : "none";
-    if (drawer.count.g.style.display !== display) drawer.count.g.style.display = display;
+    const n = drawer.items.filter((item) => item.dev.update_entity && hasUpdate(this.#state(item.dev.update_entity))).length;
+    setCount(drawer.count, n ? (n > 99 ? "99+" : String(n)) : "");
     drawer.updates = n;
     this.#setDrawerTitle(drawer);
   }
@@ -2548,7 +2575,7 @@ class HaHomelabMap extends HTMLElement {
       gauge.arc.style.display = dash ? "" : "none";
       gauge.dash = dash;
     }
-    const level = !known ? "" : num >= GAUGE.crit ? "crit" : num >= GAUGE.warn ? "warn" : "";
+    const level = num >= GAUGE.crit ? "crit" : num >= GAUGE.warn ? "warn" : "";
     if (level !== gauge.level) {
       gauge.arc.setAttribute("class", `chip-gauge ${gauge.kind}${level ? ` ${level}` : ""}`);
       gauge.level = level;
@@ -2636,11 +2663,13 @@ class HaHomelabMap extends HTMLElement {
   #drawToggles() {
     const config = this.#config;
     this.#animate = { data: true, power: true, motion: true };
+    this.#gaugesOn = config.gauge_toggle ? storedOn(TOGGLE_KEYS.gauges) : true;
     this.#debugOn = config.debug_toggle ? storedOn(TOGGLE_KEYS.debug, Boolean(config.debug)) : Boolean(config.debug);
     const toggles = [
       ["data", "VLANs", config.vlan_toggle],
       ["power", "Power", config.power_toggle],
       ["motion", "Animations", config.animation_toggle],
+      ["gauges", "Gauges", config.gauge_toggle],
       ["debug", "Debug", config.debug_toggle],
     ].filter(([, , on]) => on);
     if (toggles.length) {
@@ -2657,11 +2686,11 @@ class HaHomelabMap extends HTMLElement {
         this.#placeToggles();
       });
       for (const [kind, text] of toggles) {
-        if (kind !== "debug") this.#animate[kind] = storedOn(TOGGLE_KEYS[kind]);
+        if (kind !== "debug" && kind !== "gauges") this.#animate[kind] = storedOn(TOGGLE_KEYS[kind]);
         const label = htmlEl("label", "toggle", box);
         const input = htmlEl("input", "", label);
         input.type = "checkbox";
-        input.checked = kind === "debug" ? this.#debugOn : this.#animate[kind];
+        input.checked = kind === "debug" ? this.#debugOn : kind === "gauges" ? this.#gaugesOn : this.#animate[kind];
         htmlEl("span", "track", label);
         htmlEl("span", "", label).textContent = text;
         input.addEventListener("change", () => {
@@ -2669,6 +2698,11 @@ class HaHomelabMap extends HTMLElement {
           if (kind === "debug") {
             this.#debugOn = input.checked;
             this.#applyDebug();
+            return;
+          }
+          if (kind === "gauges") {
+            this.#gaugesOn = input.checked;
+            this.#applyGauges();
             return;
           }
           this.#animate[kind] = input.checked;
@@ -2724,16 +2758,7 @@ class HaHomelabMap extends HTMLElement {
     const s = w * DRAWER.icon;
     this.#drawIcon(button, dev.icon, x + (w - s) / 2, y + (h - s) / 2, s);
     const r = h / 2;
-    const cx = x + r + r * CHIP.smallAt;
-    const cy = y + r + r * CHIP.smallAt;
-    const cr = CHIP.size * CHIP.count;
-    const cg = svgEl("g", { class: "drawer-count" }, g);
-    svgEl("circle", { class: "chip-small", cx, cy, r: cr }, cg);
-    const fs = cr * 1.5;
-    const text = svgEl("text", { class: "chip-count", x: cx, y: cy + fs * 0.36, "text-anchor": "middle" }, cg);
-    text.style.fontSize = `${fs}px`;
-    cg.style.display = "none";
-    drawer.count = { g: cg, text, cx, cy, r: cr + 0.5 };
+    drawer.count = countBadge(g, x + r + r * CHIP.smallAt, y + r + r * CHIP.smallAt, CHIP.size * CHIP.count, "drawer-count");
     drawer.updates = 0;
     return g;
   }
@@ -2769,6 +2794,15 @@ class HaHomelabMap extends HTMLElement {
     if (drawer.title.textContent !== text) drawer.title.textContent = text;
   }
 
+  #stopDrawers(snap = false) {
+    for (const drawer of this.#drawers) {
+      if (!drawer.anim) continue;
+      cancelAnimationFrame(drawer.anim);
+      drawer.anim = 0;
+      if (snap) this.#setDrawer(drawer, drawer.open ? 1 : 0);
+    }
+  }
+
   #toggleDrawer(id) {
     const drawer = this.#drawers.find((d) => d.dev.id === id);
     if (!drawer) return;
@@ -2790,6 +2824,7 @@ class HaHomelabMap extends HTMLElement {
     const start = performance.now();
     const ms = DRAWER.ms * Math.abs(to - from);
     const step = (now) => {
+      if (!this.#drawers.includes(drawer)) return;
       const k = typeof now === "number" ? Math.min(1, (now - start) / Math.max(1, ms)) : 1;
       if (k >= 1) {
         drawer.anim = 0;
@@ -2801,6 +2836,18 @@ class HaHomelabMap extends HTMLElement {
       drawer.anim = requestAnimationFrame(step);
     };
     drawer.anim = requestAnimationFrame(step);
+  }
+
+  #applyGauges() {
+    this.#stage.classList.toggle("no-gauges", !this.#gaugesOn);
+    for (const chip of this.#chips) {
+      if (!chip.logo) continue;
+      const transform = this.#gaugesOn ? chip.logoShrink : "";
+      if ((chip.logo.getAttribute("transform") ?? "") !== transform) {
+        if (transform) chip.logo.setAttribute("transform", transform);
+        else chip.logo.removeAttribute("transform");
+      }
+    }
   }
 
   #applyAnimate() {
@@ -3122,38 +3169,14 @@ class HaHomelabMap extends HTMLElement {
       const kind = chip.down && chip.update ? (cycle ? "update" : "down") : chip.down ? "down" : "update";
       ctx.globalAlpha = pulse;
       ctx.strokeStyle = this.#ringPaint[kind];
-      const cut = chip.count?.shown;
-      if (cut) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(chip.cx - chip.r - 2, chip.cy - chip.r - 2, 2 * chip.r + 4, 2 * chip.r + 4);
-        ctx.arc(chip.count.cx, chip.count.cy, chip.count.r, 0, 2 * Math.PI);
-        ctx.clip("evenodd");
-      }
-      ctx.beginPath();
-      ctx.arc(chip.cx, chip.cy, chip.r, 0, 2 * Math.PI);
-      ctx.stroke();
-      if (cut) ctx.restore();
+      strokeRing(ctx, chip.cx, chip.cy, chip.r, chip.count?.shown ? chip.count : null);
     }
     for (const drawer of this.#drawers) {
       if (!this.#drawerDown(drawer)) continue;
-      const r = drawer.h / 2 + 1;
-      const cx = drawer.x + drawer.h / 2;
-      const cy = drawer.y + drawer.h / 2;
-      const { count } = drawer;
+      const r = drawer.h / 2;
       ctx.globalAlpha = pulse;
       ctx.strokeStyle = this.#ringPaint.down;
-      if (drawer.updates) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(cx - r - 2, cy - r - 2, 2 * r + 4, 2 * r + 4);
-        ctx.arc(count.cx, count.cy, count.r, 0, 2 * Math.PI);
-        ctx.clip("evenodd");
-      }
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, 2 * Math.PI);
-      ctx.stroke();
-      if (drawer.updates) ctx.restore();
+      strokeRing(ctx, drawer.x + r, drawer.y + r, r + 1, drawer.count.shown ? drawer.count : null);
     }
     ctx.globalAlpha = 1;
   }

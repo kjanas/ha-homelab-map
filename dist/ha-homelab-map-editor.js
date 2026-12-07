@@ -1,6 +1,6 @@
 const CARD_TYPE = "ha-homelab-map";
 const EDITOR_TYPE = `${CARD_TYPE}-editor`;
-const VERSION = "1.4.5";
+const VERSION = "1.4.6";
 const SVG_NS = "http://www.w3.org/2000/svg";
 const HISTORY = 100;
 const SNAPS = [1, 5, 10];
@@ -15,7 +15,7 @@ const PAIR_SIZE = ["device", "pool", "hdd", "ssd", "bay", "led"];
 const SQUARE_SIZE = ["chip", "fan"];
 const UNIT_TYPES = ["rackdevice", "fanpanel"];
 const RESIZABLE = [...PAIR_SIZE, ...SQUARE_SIZE, "rack", ...UNIT_TYPES];
-const TOGGLES = ["vlan_toggle", "power_toggle", "animation_toggle", "debug_toggle"];
+const TOGGLES = ["vlan_toggle", "power_toggle", "animation_toggle", "gauge_toggle", "debug_toggle"];
 const CARD_BOOLS = ["fit_viewport", ...TOGGLES, "debug"];
 const CARD_VALUES = ["line_radius", "scale", "font", "icon_color", "background", "vlans"];
 
@@ -120,6 +120,7 @@ export const LABELS = {
   vlan_toggle: "VLAN switch",
   power_toggle: "Power switch",
   animation_toggle: "Animations switch",
+  gauge_toggle: "Gauges switch",
   debug_toggle: "Debug switch",
   debug: "Debug overlay",
   toggles_at_x: "Switches panel X",
@@ -175,6 +176,16 @@ export const setPair = (obj, key, a, b) => {
 };
 
 const inDrawer = (config, item) => Boolean(item?.id) && findItem(config, item.id)?.parent?.type === "drawer";
+
+const PLACED = "Chips in a drawer are placed by the drawer – change its grid or chip size.";
+
+const drawerFull = (drawer, extra = 1) => {
+  if (drawer?.type !== "drawer" || !Array.isArray(drawer.grid)) return null;
+  const [rows, cols] = drawer.grid;
+  return (drawer.items || []).length + extra > rows * cols
+    ? { error: `Drawer '${drawer.id}' is full (${rows} × ${cols}) – raise its rows or columns first.` }
+    : null;
+};
 
 const halfPair = (names) => ({ error: `Fill in both ${names} fields, or clear both to remove the value.` });
 
@@ -269,6 +280,8 @@ export const anchorFor = (box, [px, py], step = 5) => {
 export const addItem = (config, type, parentId = null, at = [20, 20]) => {
   const parent = parentId === null ? null : findItem(config, parentId)?.item;
   if (parentId !== null && !parent) return { error: `No item '${parentId}'.` };
+  const full = drawerFull(parent);
+  if (full) return full;
   const item = { type, id: uniqueId(config, type), ...clone(NEW_ITEM[type]) };
   if (UNIT_TYPES.includes(type)) {
     const u = freeUnit(parent, item.units);
@@ -292,6 +305,9 @@ export const addItem = (config, type, parentId = null, at = [20, 20]) => {
 export const removeItem = (config, id) => {
   const found = findItem(config, id);
   if (!found) return false;
+  if (found.parent?.type === "drawer" && found.list.length === 1) {
+    return { error: `Drawer '${found.parent.id}' needs at least one chip – remove the drawer instead.` };
+  }
   const gone = new Set();
   walkItems([found.item], (it) => gone.add(it.id));
   found.list.splice(found.index, 1);
@@ -310,6 +326,8 @@ export const removeLine = (config, id) => {
 export const duplicateItem = (config, id) => {
   const found = findItem(config, id);
   if (!found) return { error: `No item '${id}'.` };
+  const full = drawerFull(found.parent);
+  if (full) return full;
   const copy = clone(found.item);
   const taken = allIds(config);
   walkItems([copy], (it) => {
@@ -960,7 +978,7 @@ export class HaHomelabMapEditor extends HTMLElement {
       const box = this.#boxes.get(target.id);
       if (!box) return;
       svgEl("rect", { class: `sel${this.#drag?.bad ? " bad" : ""}`, x: box.x - 2, y: box.y - 2, width: box.w + 4, height: box.h + 4, rx: 3 }, ovl);
-      if (RESIZABLE.includes(target.type)) {
+      if (RESIZABLE.includes(target.type) && !inDrawer(this.#config, target)) {
         svgEl(
           "rect",
           { class: "hdl rz", "data-h": "resize", x: box.x + box.w - HANDLE / 2, y: box.y + box.h - HANDLE / 2, width: HANDLE, height: HANDLE },
@@ -1007,7 +1025,9 @@ export class HaHomelabMapEditor extends HTMLElement {
         return;
       }
       this.#select({ kind: "item", id: item.id });
-      if (!inDrawer(this.#config, item)) this.#drag = { mode: "move", id: item.id, start: p, at: clone(item.at), u: item.u };
+      this.#drag = inDrawer(this.#config, item)
+        ? { mode: "placed", id: item.id, start: p }
+        : { mode: "move", id: item.id, start: p, at: clone(item.at), u: item.u };
     } else if (lhit) this.#select({ kind: "line", id: lhit.dataset.line });
     else this.#select(null);
     if (this.#drag) {
@@ -1021,6 +1041,7 @@ export class HaHomelabMapEditor extends HTMLElement {
     const target = this.#selected();
     if (!target) return;
     const kind = handle.dataset.h;
+    if (kind === "resize" && inDrawer(this.#config, target)) return;
     if (kind === "resize") this.#drag = { mode: "resize", id: target.id, start: p, box: { ...this.#boxes.get(target.id) } };
     else if (kind === "pt") {
       const k = Number(handle.dataset.k);
@@ -1048,6 +1069,11 @@ export class HaHomelabMapEditor extends HTMLElement {
     const dx = p[0] - d.start[0];
     const dy = p[1] - d.start[1];
     if (!d.moved && Math.hypot(dx, dy) < 2) return;
+    if (d.mode === "placed") {
+      if (!d.moved) this.#flash(PLACED);
+      d.moved = true;
+      return;
+    }
     d.moved = true;
     if (d.mode === "end") {
       d.at = p;
@@ -1237,7 +1263,7 @@ export class HaHomelabMapEditor extends HTMLElement {
     const id = this.#sel.id;
     this.#apply((draft) => {
       const item = findItem(draft, id).item;
-      if (inDrawer(draft, item)) return false;
+      if (inDrawer(draft, item)) return { error: PLACED };
       if (UNIT_TYPES.includes(item.type)) item.u = Math.max(1, item.u + Math.sign(y) * 0.5);
       else item.at = [item.at[0] + x, item.at[1] + y];
       return true;

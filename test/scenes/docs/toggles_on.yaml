@@ -3,6 +3,7 @@ vlans: {LAN: "#6c9cda", IoT: "#66b771", NoT: "#d6995c"}
 vlan_toggle: true
 power_toggle: true
 animation_toggle: true
+gauge_toggle: true
 debug_toggle: true
 items:
   - {type: device, id: router, at: [0, 0], size: [100, 160]}

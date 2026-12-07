@@ -1467,6 +1467,95 @@ try {
   );
 }
 {
+  let stored = "[]";
+  window.localStorage = { getItem: (k) => (k === "ha-homelab-map:animate" ? "0" : stored), setItem: (k, v) => (stored = v) };
+  try {
+    const cc = new CardClass();
+    const st = (id) => ({ ...DC(id), status_entity: `sensor.${id}`, update_entity: `binary_sensor.${id}` });
+    cc.setConfig({ animation_toggle: true, items: [DR([st("c1"), st("c2")], { size: 32 })] });
+    arcs.length = 0;
+    cc.hass = { states: S({ "sensor.c1": "exited", "binary_sensor.c1": "off", "sensor.c2": "running", "binary_sensor.c2": "on" }) };
+    const at = (a) => arcs.lastIndexOf(a);
+    check("drawer: the red ring is cut around the update count", at("27.5,27.5,6.3") >= 0 && at("27.5,27.5,6.3") < at("16,16,17"), true);
+  } finally {
+    delete window.localStorage;
+  }
+}
+{
+  const many = Array.from({ length: 100 }, (_, i) => ({ ...DC(`m${i}`), update_entity: "binary_sensor.u" }));
+  const mc = new CardClass();
+  mc.setConfig({ items: [{ type: "drawer", id: "dr", at: [0, 0], icon: "mdi:docker", items: many }] });
+  mc.hass = { states: S({ "binary_sensor.u": "on" }) };
+  const badge = mc.shadowRoot.querySelectorAll("g").find((g) => /\bdrawer-count\b/.test(g.attrs.class || ""));
+  const frame = mc.shadowRoot.querySelectorAll("rect").find((r) => r.parentNode && /\bdrawer\b/.test(r.parentNode.attrs.class || ""));
+  check(
+    "drawer: defaults (32 px, 16 px chips, one row) and a 99+ count",
+    `${frame.attrs.width}/${frame.attrs.height} ${badge.querySelectorAll("text")[0].textContent}`,
+    "32/32 99+",
+  );
+}
+{
+  let stored = "[]";
+  window.localStorage = { getItem: () => stored, setItem: (k, v) => (stored = v) };
+  try {
+    const pc = new CardClass();
+    const cfg = { items: [DR([DC("c1"), DC("c2")], { size: 32 })] };
+    pc.setConfig(cfg);
+    pc.hass = { states: {} };
+    for (const f of frames.splice(0)) f(0);
+    const frame = () => pc.shadowRoot.querySelectorAll("rect").find((r) => r.parentNode && /\bdrawer\b/.test(r.parentNode.attrs.class || ""));
+    const button = () => pc.shadowRoot.querySelectorAll("g").find((g) => g.dataset && g.dataset.drawer === "dr");
+    const click = () =>
+      pc.shadowRoot.querySelectorAll("ha-card")[0].dispatch("click", { target: { closest: () => button() }, stopPropagation() {}, preventDefault() {} });
+    click();
+    for (const f of frames.splice(0)) f(175);
+    const half = Number(frame().attrs.width);
+    click();
+    for (let i = 0; i < 3; i++) for (const f of frames.splice(0)) f(1000);
+    const back = `${frame().attrs.width} ${stored}`;
+    click();
+    pc.setConfig({ ...cfg });
+    pc.hass = { states: {} };
+    let thrown = "";
+    try {
+      for (let i = 0; i < 3; i++) for (const f of frames.splice(0)) f(1000);
+    } catch (error) {
+      thrown = error.message;
+    }
+    check(
+      "drawer: reverses mid-way, a rebuild during the roll-out stops the old animation",
+      `${half > 32 && half < 98} | ${back} | ${frame().attrs.width} ${thrown || "ok"}`,
+      "true | 32 [] | 98 ok",
+    );
+  } finally {
+    delete window.localStorage;
+  }
+}
+{
+  let gauges = "0";
+  window.localStorage = { getItem: (k) => (k === "ha-homelab-map:gauges" ? gauges : null), setItem: () => {} };
+  try {
+    const chip = { type: "chip", id: "c", at: [0, 0], size: 28, icon: "mdi:server", cpu_entity: "sensor.cpu" };
+    const look = () => {
+      const gc = new CardClass();
+      gc.setConfig({ gauge_toggle: true, items: [chip] });
+      gc.hass = { states: S({ "sensor.cpu": "50" }) };
+      const stage = gc.shadowRoot.querySelectorAll("div").find((el) => el.classList.contains("stage"));
+      const logo = gc.shadowRoot.querySelectorAll("g").find((g) => g.parentNode && /\bchip\b/.test(g.parentNode.attrs.class || "") && !g.attrs.class);
+      return `${stage.classList.contains("no-gauges")} ${logo.attrs.transform ?? "none"}`;
+    };
+    const off = look();
+    gauges = "1";
+    check(
+      "gauges switch: off hides the rings and keeps the full logo, on shrinks it",
+      `${off} | ${look()}`,
+      "true none | false matrix(0.6857142857142857 0 0 0.6857142857142857 4.4 4.4)",
+    );
+  } finally {
+    delete window.localStorage;
+  }
+}
+{
   const uc = new CardClass();
   const up = (id) => ({ ...DC(id), update_entity: `binary_sensor.${id}` });
   uc.setConfig({ items: [DR([up("c1"), up("c2"), DC("c3")])] });

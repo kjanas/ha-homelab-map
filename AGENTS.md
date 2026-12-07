@@ -46,13 +46,14 @@ The card editor also has a visual mode (drag, resize, draw cables) that writes t
 type: custom:ha-homelab-map
 line_radius: 6            # px, every line corner
 font: JetBrains Mono      # optional; bundled; falls back to the theme font
-icon_color: "#9b9b9b"    # optional; colour of every MDI icon (endpoints, badges, chips, ports); items can override it
+icon_color: "#9b9b9b"    # optional; colour of every MDI icon (endpoints, badges, chips, drawers, ports); items can override it
 background: blueprint     # optional; none | blueprint | pegboard | vignette | "#rrggbb" | image URL (/local/…)
 vlans: {LAN: "#6c9cda", IoT: "#66b771"}   # name → colour, used by datalines and LEDs
 scale: 1                  # or fit_viewport: true (fills window height; scale ignored)
 vlan_toggle: true         # optional switches on a panel in the top-right corner (⚙ button below 520 px)
 power_toggle: true
 animation_toggle: true    # off = cables, LEDs and disks freeze; chip rings stay lit (red wins over green)
+gauge_toggle: true        # off = CPU/memory gauge rings inside chips hidden, logos full size
 debug_toggle: true
 toggles_at: [860, 20]     # optional; top-left corner of the switches panel in map px (default: top-right corner); needs a switch
 debug: false              # overlay; with debug_toggle = starting position
@@ -86,7 +87,7 @@ powerlines: []
 
 **Port colours:** white = active (link at the expected speed or faster), orange = warn (slower, or half duplex when the other end could do full duplex – a device that only supports half duplex is fine), dimmed = no link on a port with no cable on the map, **red = fault** (no link on a port where a map cable ends – a cable is expected – or an SFP fault), **crossed-out** = disabled. Port entities, best first: the MikroTik integration's `binary_sensor.<device>_<iface>_connection` (its `enabled`, `status`, `rate`, `full_duplex` and SFP attributes give all five states); a speed text (`1Gbps`, `100Mbps`, `10 Gbit/s`) or a bare number (read in the entity's unit, or Mbps); an on/off entity. For other devices put a `states` map on the `ports` container – state → `active` | `warn` | `inactive` | `fault` | `disabled`, case-insensitive – e.g. NVR channels `{recording: active, online: warn, offline: fault, empty: inactive}`; states not in the map fall back to the rules above (and are reported once in the browser console).
 
-**Icon colour:** card `icon_color` colours every MDI icon; `icon_color` on an endpoint, badge, chip or `ports` overrides it for that item, and on a `port` overrides its container's. Ports use it as the linked colour and a dimmed version of it when idle or disabled; orange and red ports, badge thresholds and image chips are not affected. Any CSS colour (`"#1e293b"`, `tomato`, `var(--primary-color)`).
+**Icon colour:** card `icon_color` colours every MDI icon; `icon_color` on an endpoint, badge, chip, drawer or `ports` overrides it for that item, and on a `port` overrides its container's. Ports use it as the linked colour and a dimmed version of it when idle or disabled; orange and red ports, badge thresholds and image chips are not affected. Any CSS colour (`"#1e293b"`, `tomato`, `var(--primary-color)`).
 
 **Textures** (`device`, `rackdevice`, `fanpanel`): `texture` puts a faint pattern on the whole front, under the content – `hex`, `mesh`, `slots`, `grille`, `carbon`, `ribbed`, `brushed`, `glass`, or vendor-inspired `tpl` (TP-Link Omada), `mtk` (MikroTik), `unf` (UniFi), `dll` (Dell), `hpe` (HPE), which add a tint and a coloured line along the bottom (no logos). `texture_opacity` (0–1, default 1) needs `texture`. Purely decorative – don't use it to show status.
 
