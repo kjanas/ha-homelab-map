@@ -364,4 +364,35 @@ check(ED.changedField({ a: [1, 2] }, { a: [1, 2] }) === null, "changedField comp
   check(/or none/.test(labelOf("badge")) && !/none/.test(labelOf("chip")) && !/none/.test(labelOf("drawer")), "only the badge icon field offers none");
 }
 
+{
+  const drag = { mode: "placed" };
+  check(
+    ED.placedMove(drag) === ED.PLACED && ED.placedMove(drag) === null && ED.placedMove(drag) === null,
+    "dragging a drawer chip explains once, not on every move",
+  );
+}
+{
+  const cfg = {
+    items: [{
+      type: "drawer",
+      id: "dr",
+      at: [0, 0],
+      icon: "mdi:docker",
+      grid: [1, 3],
+      items: [{ type: "chip", id: "a", icon: "mdi:a" }, { type: "chip", id: "b", icon: "mdi:b" }, { type: "chip", id: "c", icon: "mdi:c" }],
+    }],
+  };
+  const form = ED.itemToForm(cfg.items[0]);
+  const result = ED.formToItem(cfg, "dr", { ...form, grid_rows: 1, grid_cols: 2 });
+  check(/3 chips do not fit in 1 × 2/.test(result?.error ?? ""), "shrinking a drawer grid below its chips is refused with a clear message");
+}
+{
+  const cfg = { items: [] };
+  const form = ED.cardToForm(cfg);
+  const result = ED.formToCard(cfg, { ...form, toggles_at_x: 10, toggles_at_y: 10 });
+  check(/needs at least one switch/.test(result?.error ?? ""), "a switches panel position without any switch is refused with a clear message");
+  const ok = ED.formToCard({ items: [] }, { ...form, gauge_toggle: true, toggles_at_x: 10, toggles_at_y: 10 });
+  check(ok === true, "a switches panel position with the gauges switch is accepted");
+}
+
 print(failed ? `FAILED ${failed}` : "ALL PASSED");

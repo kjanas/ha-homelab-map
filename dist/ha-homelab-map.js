@@ -1,5 +1,5 @@
 const CARD_TYPE = "ha-homelab-map";
-const VERSION = "1.4.7";
+const VERSION = "1.4.8";
 
 const RACK = Object.freeze({ unit: 32, width: Math.round((32 * 482.6) / 44.45), cap: 10, inset: 21 });
 const RACK_SIDES = ["left", "right"];
@@ -680,7 +680,7 @@ const resolveColor = (value, host) => {
 const themeKey = (hass) => JSON.stringify([hass?.themes?.darkMode, hass?.themes?.theme, hass?.selectedTheme]);
 const localeKey = (hass) => JSON.stringify([hass?.locale?.language, hass?.locale?.number_format]);
 
-const mapBounds = ({ boxes, ports, labels, storage, fans, chips, badges, lines, drawers = [] }) => {
+const mapBounds = ({ boxes, ports, labels, storage, fans, chips, badges, lines, drawers }) => {
   const xs = [];
   const ys = [];
   for (const d of drawers) {

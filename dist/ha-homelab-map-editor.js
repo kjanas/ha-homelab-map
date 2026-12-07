@@ -1,6 +1,6 @@
 const CARD_TYPE = "ha-homelab-map";
 const EDITOR_TYPE = `${CARD_TYPE}-editor`;
-const VERSION = "1.4.7";
+const VERSION = "1.4.8";
 const SVG_NS = "http://www.w3.org/2000/svg";
 const HISTORY = 100;
 const SNAPS = [1, 5, 10];
@@ -181,6 +181,12 @@ export const PLACED = "Chips in a drawer are placed by the drawer – change its
 export const canResize = (config, item) => RESIZABLE.includes(item.type) && !inDrawer(config, item);
 
 export const dragMode = (config, item) => (inDrawer(config, item) ? "placed" : "move");
+
+export const placedMove = (drag) => {
+  if (drag.moved) return null;
+  drag.moved = true;
+  return PLACED;
+};
 
 export const nudgeItem = (config, id, x, y) => {
   const item = findItem(config, id)?.item;
@@ -499,6 +505,9 @@ export const formToItem = (config, id, data) => {
     if (placed && (key === "at" || key === "size")) continue;
     if (key === "grid") {
       if (!setPair(item, "grid", data.grid_rows, data.grid_cols)) return halfPair("rows and columns");
+      if (item.grid && (item.items || []).length > item.grid[0] * item.grid[1]) {
+        return { error: `${item.items.length} chips do not fit in ${item.grid[0]} × ${item.grid[1]} – raise the rows or columns.` };
+      }
     } else if (key === "at") {
       if (!setPair(item, "at", data.at_x, data.at_y)) return halfPair("X and Y");
     } else if (key === "size" && PAIR_SIZE.includes(item.type)) {
@@ -551,6 +560,9 @@ export const formToCard = (config, data) => {
   for (const key of CARD_VALUES) setOrDelete(config, key, data[key]);
   for (const key of cardBools()) setOrDelete(config, key, data[key] || undefined);
   if (!setPair(config, "toggles_at", data.toggles_at_x, data.toggles_at_y)) return halfPair("switches panel X and Y");
+  if (config.toggles_at && !kit().TOGGLE_OPTIONS.some((key) => config[key])) {
+    return { error: "The switches panel position needs at least one switch – turn one on or clear X and Y." };
+  }
   renameVlans(config, before, config.vlans);
   return true;
 };
@@ -899,7 +911,11 @@ export class HaHomelabMapEditor extends HTMLElement {
     const { placeItems, edgeAnchor } = kit();
     const placed = placeItems(this.#config.items, [0, 0], []);
     const paths = new Map();
-    walkItems(this.#config.items, (item, path) => paths.set(item, path));
+    const drawers = new Set();
+    walkItems(this.#config.items, (item, path) => {
+      paths.set(item, path);
+      if (item.type === "drawer") drawers.add(item.id);
+    });
     const svg = this.#mapSvg();
     const inverse = svg?.getScreenCTM?.()?.inverse();
     for (const p of placed) {
@@ -907,6 +923,7 @@ export class HaHomelabMapEditor extends HTMLElement {
       if (["badge", "chip", "label", "led"].includes(p.dev.type)) {
         const b = this.#drawnBox(svg, inverse, p.dev.id);
         if (b) Object.assign(p, { x: b.x, y: b.y, w: b.w, h: b.h });
+        else if (svg && drawers.has(p.group)) p.rolledIn = true;
       }
     }
     for (const p of [...placed].reverse()) {
@@ -959,7 +976,7 @@ export class HaHomelabMapEditor extends HTMLElement {
     const radius = this.#config.line_radius ?? 6;
     const largestFirstSoNestedItemsWinTheClick = [...this.#placed].sort((a, b) => b.w * b.h - a.w * a.h);
     for (const p of largestFirstSoNestedItemsWinTheClick) {
-      if (!p.path) continue;
+      if (!p.path || p.rolledIn) continue;
       const w = Math.max(p.w, MIN_HIT);
       const h = Math.max(p.h, MIN_HIT);
       svgEl("rect", {
@@ -989,7 +1006,7 @@ export class HaHomelabMapEditor extends HTMLElement {
     if (!target) return;
     if (s.kind === "item") {
       const box = this.#boxes.get(target.id);
-      if (!box) return;
+      if (!box || box.rolledIn) return;
       svgEl("rect", { class: `sel${this.#drag?.bad ? " bad" : ""}`, x: box.x - 2, y: box.y - 2, width: box.w + 4, height: box.h + 4, rx: 3 }, ovl);
       if (canResize(this.#config, target)) {
         svgEl(
@@ -1083,8 +1100,8 @@ export class HaHomelabMapEditor extends HTMLElement {
     const dy = p[1] - d.start[1];
     if (!d.moved && Math.hypot(dx, dy) < 2) return;
     if (d.mode === "placed") {
-      if (!d.moved) this.#flash(PLACED);
-      d.moved = true;
+      const message = placedMove(d);
+      if (message) this.#flash(message);
       return;
     }
     d.moved = true;

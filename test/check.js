@@ -1,7 +1,8 @@
 load(H + "/harness.js");
 window.addEventListener = () => {};
 window.removeEventListener = () => {};
-window.matchMedia = () => ({ matches: false });
+const motionPref = { matches: false };
+window.matchMedia = () => motionPref;
 window.innerHeight = 900;
 var frames = [],
   requestAnimationFrame = (f) => {
@@ -1570,6 +1571,65 @@ try {
   } finally {
     delete window.localStorage;
   }
+}
+{
+  const bc = new CardClass();
+  bc.setConfig({
+    items: [{ type: "chip", id: "c0", at: [0, 0], size: 20, image: "/a.svg" }, DR([DC("c1"), DC("c2"), DC("c3"), DC("c4")], { at: [200, 100], size: 32 })],
+  });
+  bc.hass = { states: {} };
+  const box = bc.shadowRoot.querySelectorAll("svg").find((el) => el.attrs.viewBox)?.attrs.viewBox.split(" ").map(Number);
+  check("map bounds reserve the open drawer", `${box[0] + box[2] >= 362} ${box[1] + box[3] >= 132}`, "true true");
+}
+{
+  const wc = new CardClass();
+  wc.setConfig({ items: [{ type: "chip", id: "c", at: [0, 0], size: 28, icon: "mdi:server", cpu_entity: "sensor.cpu" }] });
+  wc.hass = { states: S({ "sensor.cpu": "75" }) };
+  const cpu = wc.shadowRoot.querySelectorAll("circle").find((c) => /\bchip-gauge\b/.test(c.attrs.class || ""));
+  check("chip gauges: orange from 70 %", cpu.attrs.class, "chip-gauge cpu warn");
+}
+{
+  const mk = () => {
+    const card = new CardClass();
+    card.setConfig({ items: [DR([DC("c1"), DC("c2"), DC("c3")], { size: 24, chip_size: 16, grid: [2, 2] })] });
+    card.hass = { states: {} };
+    for (const f of frames.splice(0)) f(0);
+    const frame = () => card.shadowRoot.querySelectorAll("rect").find((r) => r.parentNode && /\bdrawer\b/.test(r.parentNode.attrs.class || ""));
+    const button = card.shadowRoot.querySelectorAll("g").find((g) => g.dataset && g.dataset.drawer === "dr");
+    const chip = (id) => card.shadowRoot.querySelectorAll("g").find((g) => g.attrs["data-id"] === id);
+    const click = () =>
+      card.shadowRoot.querySelectorAll("ha-card")[0].dispatch("click", { target: { closest: () => button }, stopPropagation() {}, preventDefault() {} });
+    return { frame, chip, click };
+  };
+  const rows = mk();
+  rows.click();
+  for (const f of frames.splice(0)) f(110);
+  const h = Number(rows.frame().attrs.height);
+  check(
+    "drawer grid: mid roll-out hides the rows the frame has not reached",
+    `${h > 24 && h < 38} ${rows.chip("c1").style.display === ""} ${rows.chip("c3").style.display}`,
+    "true true none",
+  );
+  for (let i = 0; i < 3; i++) for (const f of frames.splice(0)) f(1000);
+  motionPref.matches = true;
+  try {
+    const rm = mk();
+    rm.click();
+    check("drawer: reduced motion opens at once", `${rm.frame().attrs.width} ${frames.length}`, "66 0");
+  } finally {
+    motionPref.matches = false;
+  }
+}
+{
+  const fc = new CardClass();
+  fc.setConfig({ items: [DR([{ ...DC("c1"), status_entity: "sensor.c1" }], { size: 32 })] });
+  fc.hass = { states: S({ "sensor.c1": "running" }) };
+  for (let i = 0; i < 3; i++) for (const f of frames.splice(0)) f(0);
+  const idle = frames.length;
+  fc.hass = { states: S({ "sensor.c1": "exited" }) };
+  check("drawer: a down chip in a closed drawer keeps the animation running", `${idle} ${frames.length > 0}`, "0 true");
+  fc.disconnectedCallback();
+  frames.splice(0);
 }
 {
   const writes = {};
