@@ -130,7 +130,7 @@ var Path2D = PathB;
 function makeCtx() {
   const out = [];
   let M = [1, 0, 0, 1, 0, 0], B = [1, 0, 0, 1, 0, 0], stack = [], path = new PathB();
-  const st = { globalAlpha: 1, strokeStyle: "#000", fillStyle: "#000", lineWidth: 1, lineCap: "butt", lineDashOffset: 0, dash: [] };
+  const st = { globalAlpha: 1, strokeStyle: "#000", fillStyle: "#000", lineWidth: 1, lineCap: "butt", lineDashOffset: 0, dash: [], clip: null };
   const tf = () => {
     const t = mul(inv(B), M);
     return t.every((v, i) => Math.abs(v - [1, 0, 0, 1, 0, 0][i]) < 1e-9) ? "" : ` transform="matrix(${t.map(f3).join(" ")})"`;
