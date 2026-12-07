@@ -40,6 +40,7 @@ for (const type of Object.keys(kit.ITEM_KEYS)) {
     rack.items.push(item);
     config = { items: [rack] };
   } else if (type === "ports") config = { items: [{ ...item, at: [0, 0], items: [{ type: "port", id: "p1", at: [0, 0], state: "active" }] }] };
+  else if (type === "drawer") config = { items: [{ ...item, at: [0, 0], items: [{ type: "chip", id: "c1", icon: "mdi:docker" }] }] };
   else config = { items: [{ ...item, at: [0, 0] }] };
   const error = valid(config);
   check(!error, `a new ${type} (allowed in ${parentType}) is valid`, error);
@@ -48,7 +49,7 @@ for (const type of Object.keys(kit.ITEM_KEYS)) {
 // the forms only offer keys the card accepts, and every accepted key is editable
 const config = { vlans: { LAN: "#6c9cda" }, items: [{ type: "group", id: "g", at: [0, 0], items: [] }] };
 const fieldKeys = (schema) => schema.flatMap((f) => (f.schema ? fieldKeys(f.schema) : [f.name]));
-const PAIRS = { at_x: "at", at_y: "at", size_w: "size", size_h: "size" };
+const PAIRS = { at_x: "at", at_y: "at", size_w: "size", size_h: "size", grid_rows: "grid", grid_cols: "grid" };
 for (const type of Object.keys(kit.ITEM_KEYS)) {
   const names = [...new Set(fieldKeys(ED.itemSchema(type, config)).map((k) => PAIRS[k] ?? k))];
   const allowed = kit.ITEM_KEYS[type].filter((k) => k !== "type" && k !== "items");

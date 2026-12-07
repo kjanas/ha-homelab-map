@@ -27,15 +27,16 @@ The card editor also has a visual mode (drag, resize, draw cables) that writes t
 
    | Parent | Allowed children (`items`) |
    | --- | --- |
-   | the map (top level) | rack, device, endpoint, badge, chip, led, label, group, ports, pool, hdd, ssd, bay, fan |
-   | `rack` | rackdevice, fanpanel, device, badge, chip, led, label, group, ports, pool, hdd, ssd, bay, fan |
-   | `device`, `rackdevice` | badge, chip, led, label, group, ports, pool, hdd, ssd, bay, fan |
+   | the map (top level) | rack, device, endpoint, badge, chip, led, label, group, drawer, ports, pool, hdd, ssd, bay, fan |
+   | `rack` | rackdevice, fanpanel, device, badge, chip, led, label, group, drawer, ports, pool, hdd, ssd, bay, fan |
+   | `device`, `rackdevice` | badge, chip, led, label, group, drawer, ports, pool, hdd, ssd, bay, fan |
    | `endpoint` | chip, label |
    | `group` | badge, chip, led, label, fan |
+   | `drawer` | chip (without `at` and `size`) |
    | `ports` | port |
    | `pool` | hdd, ssd, bay |
 
-   A `rackdevice` can only be inside a rack, and a `port` only inside `ports`. A group cannot contain a group.
+   A `rackdevice` can only be inside a rack, and a `port` only inside `ports`. A group cannot contain a group, and a drawer cannot be inside a group.
 
 ## Schema cheat sheet
 
@@ -70,10 +71,11 @@ powerlines: []
 | `device` | `at`, `size: [w, h]`, `status_entity`, `status_map`, `texture`, `texture_opacity`, `items` | |
 | `endpoint` | `at`, `icon` **or** a chip in `items`, `icon_color` | 32 × 32 px; `items` may also hold labels |
 | `badge` | `at`, `entity`, `icon` (required: `mdi:…` or `none`), `icon_color`, `units` (`true` / own text / `none`), `decimals`, `size` (font px, default 8), `show_border`, `toggle` (group id), `thresholds` | click → more-info (or toggles the group) |
-| `chip` | `at`, `icon` **or** `image`, `icon_color` (MDI icon only), `small_image` **or** `small_entity`, `size` (diameter, default 16), `status_entity`, `update_entity`, `url` | red ring when status not up, green when update on; `small_image` = a small logo on the lower right (e.g. the app a database belongs to); `small_entity` = a small number in the same spot (e.g. pending OS updates), hidden at 0; not both; `image`/`small_image` must start with `/` or `http(s)://`; `url` needs a scheme (`https://`, `ssh://`…) or a single leading `/` (`nas:8080` or `nas.lan:5000` alone is rejected), and `javascript:`, `data:`, `vbscript:`, `file:`, `blob:`, `about:` are rejected; `small_entity` shows `?` while it has no data |
+| `chip` | `at`, `icon` **or** `image`, `icon_color` (MDI icon only), `small_image` **or** `small_entity`, `size` (diameter, default 16), `status_entity`, `update_entity`, `url` | red ring when status not up, green when update on; `small_image` = a small logo on the lower right (e.g. the app a database belongs to); `small_entity` = a small number in the same spot (e.g. pending OS updates), hidden at 0; not both; `image`/`small_image` must start with `/` or `http(s)://`; `url` needs a scheme (`https://`, `ssh://`…) or a single leading `/` (`nas:8080` or `nas.lan:5000` alone is rejected), and `javascript:`, `data:`, `vbscript:`, `file:`, `blob:`, `about:` are rejected; `small_entity` shows `?` while it has no data; `cpu_entity` / `ram_entity` (% 0–100) = two gauge rings inside the chip (outer CPU cyan, inner memory violet, orange from 70 %, red from 90 %, hidden at 0 or without data; the logo shrinks) |
 | `led` | `at`, `vlan` **or** `color`, `size: [w, h]` (default [3, 8]), `entity`, `effect` (`flicker` default, `blink`, `none`), `caption` | dark grey while `entity` is down; `caption` = text centred above the LED (8 px, secondary colour), only allowed together with an explicit `size` |
 | `label` | `at`, `text`, `size` (default 10), `bold`, `color` (`primary` default, `secondary`, or a colour), `vertical` | a click opens the parent device's `status_entity` if it has one, otherwise not clickable |
 | `group` | `at`, `items` | invisible; shown/hidden by a badge with `toggle` |
+| `drawer` | `at`, `size` (closed diameter, default 32), `icon` (required, `mdi:…`), `icon_color`, `grid: [rows, columns]` (default one row), `chip_size` (default 16), `items` | a circle with the icon that rolls out to its chips on click (remembered per browser, starts closed); places its chips itself – chips inside have **no `at` and no `size`**, fill rows left to right, and must fit in rows × columns; closed, it shows the number of chips with an update and blinks red while a hidden chip is down; not inside a group |
 | `ports` | `at`, `size` (icon px, default 12), `speed` (expected link speed, default `1Gbps`), `icon` (default `mdi:ethernet`), `icon_color`, `states`, `items` | container for `port` items |
 | `pool` | `at`, `size: [w, h]`, `label`, `usage_entity`, `status_entity`, `status_map`, `thresholds`, `items` | storage pool (ZFS, RAID…) around its disks: fill = % used (coloured by `thresholds`; hatched when the usage entity has no data), outline from `status_entity` (e.g. `{ONLINE: ok, DEGRADED: warn, FAULTED: down}`), `label` on a tag centred on the bottom edge (it sticks out 5 px below) |
 | `hdd` / `ssd` | `at`, `size` (default `[27, 36]`), `temperature`, `status_entity`, `status_map`, `thresholds` | disk: temperature at the bottom (`41°`, coloured by `thresholds`), status LED top-right (green/orange/red); an HDD's platter spins unless its status is down, an SSD shows a chip board |
@@ -144,6 +146,12 @@ All values in px.
 - size `[305, 32m − 2]`;
 - e.g. `u: 2.5, units: 1.5` starts at y `ry + 59` and is 46 px tall.
 - with `side: left` the size is `[151.5, 32m − 2]` at x `rx + 21`; with `side: right` the top-left x is `rx + 174.5` (2 px gap in the middle).
+
+**Drawer** at `[x, y]` with `size: s`, `chip_size: c`, `grid: [r, k]` (n chips without `grid` = `[1, n]`), gap 4:
+- closed: an `s × s` circle at `[x, y]`;
+- chip i (from 0) at `[x + s + 4 + (i mod k)(c + 4), y + p + floor(i / k)(c + 4)]`, with content height `h = r·c + 4(r − 1)`, open height `H = max(s, h + 4)` and `p = (H − h) / 2`;
+- open: `s + 4 + k·c + 4(k − 1) + p` wide and `H` tall, growing right and down from `[x, y]`; the map reserves this space, so keep it free;
+- e.g. `size: 16, chip_size: 15, grid: [2, 14]` opens to 284 × 38.
 
 **A device placed in a rack with `at`** (e.g. a narrow PoE injector) is relative to the rack's top-left corner.
 
@@ -225,6 +233,20 @@ Width = icon (`round(size × 1.25)`) + the reserved text. The icon and value are
 
 This goes inside the rack's `items`.
 
+**Containers in a drawer:** a `drawer` with all container chips keeps a server tidy – it rolls out on click, counts pending updates and blinks red when a hidden container is down. Leave the open size free (see Geometry).
+
+```yaml
+- type: drawer
+  id: server_containers
+  at: [10, 23]
+  size: 16
+  grid: [2, 14]
+  chip_size: 15
+  icon: "mdi:docker"
+  items:
+    - {type: chip, id: c_grafana, image: /local/ha-homelab-map/logos/grafana.svg, status_entity: sensor.server_grafana_state, update_entity: binary_sensor.server_grafana_update}
+```
+
 **Containers you can hide:** put the chips in a group, and give the container-count badge `toggle: <group id>`. Its value turns bold while the group is hidden. The browser remembers the choice.
 
 ```yaml
@@ -301,6 +323,8 @@ This means: first top-level item → third item inside it → its `size`. Fix ex
 | `….entity.attribute: required` | The `{entity, attribute}` form needs the attribute's name; for the entity's state use a plain entity id instead |
 | `….entity.attr: unknown property – allowed: entity, attribute, unit` | Only `entity`, `attribute` and `unit` go inside the braces |
 | `'dominant' needs both 'rx' and 'tx'` | Add the missing sensor or use `forward` |
+| `….at: the drawer places its chips` / `….size: the drawer sizes its chips` | Remove `at`/`size` from chips in a drawer; use the drawer's `grid` and `chip_size` |
+| `….grid: 30 chips do not fit in 2 × 14` | Make the grid bigger or move chips out |
 | `an endpoint needs either an mdi 'icon' or a chip in 'items'` | Keep exactly one of the two |
 
 ## Not supported yet (don't promise these)

@@ -4,7 +4,7 @@
 
 - [The basics](#the-basics)
 - [Card options](#card-options)
-- [Items](#items): [rack](#rack), [rackdevice](#rackdevice), [device](#device), [endpoint](#endpoint), [device status](#device-status), [textures](#textures), [badge](#badge), [thresholds](#thresholds), [chip](#chip), [led](#led), [label](#label), [group](#group), [ports and port](#ports-and-port), [pool, hdd, ssd, bay](#pool-hdd-ssd-bay), [fanpanel and fan](#fanpanel-and-fan)
+- [Items](#items): [rack](#rack), [rackdevice](#rackdevice), [device](#device), [endpoint](#endpoint), [device status](#device-status), [textures](#textures), [badge](#badge), [thresholds](#thresholds), [chip](#chip), [gauges](#gauges), [led](#led), [label](#label), [group](#group), [drawer](#drawer), [ports and port](#ports-and-port), [pool, hdd, ssd, bay](#pool-hdd-ssd-bay), [fanpanel and fan](#fanpanel-and-fan)
 - [Lines](#lines): [where a line starts and ends](#where-a-line-starts-and-ends), [points](#points), [line_radius](#line_radius), [open ends](#open-ends)
 - [Datalines](#datalines): [vlans](#vlans), [flow](#flow), [status](#status), [rx and tx](#rx-and-tx), [rates](#rates)
 - [Powerlines](#powerlines)
@@ -24,7 +24,7 @@ Complete, ready-to-copy setups are in [Examples](examples.md).
 
 A map has three lists:
 
-- `items`: racks, devices, endpoints, and what is shown on them (badges, chips, LEDs, labels, groups, ports, disks, fans)
+- `items`: racks, devices, endpoints, and what is shown on them (badges, chips, LEDs, labels, groups, drawers, ports, disks, fans)
 - `datalines`: network cables
 - `powerlines`: power cables
 
@@ -87,11 +87,12 @@ Any other key is rejected with `unknown property`, except the ones the dashboard
 | `type` | Is placed with | Size | Can contain (`items`) | Can be inside |
 | --- | --- | --- | --- | --- |
 | [`rack`](#rack) | `at` | from `units` | rackdevice, fanpanel, and everything a device can contain | the map |
-| [`rackdevice`](#rackdevice) | `u`, `units` | rack width | badge, chip, led, label, group, ports, pool, disks, fan | a rack |
-| [`device`](#device) | `at` | `size` | badge, chip, led, label, group, ports, pool, disks, fan | the map, a rack |
+| [`rackdevice`](#rackdevice) | `u`, `units` | rack width | badge, chip, led, label, group, drawer, ports, pool, disks, fan | a rack |
+| [`device`](#device) | `at` | `size` | badge, chip, led, label, group, drawer, ports, pool, disks, fan | the map, a rack |
 | [`endpoint`](#endpoint) | `at` | 32 × 32 | chip, label | the map |
-| [`badge`](#badge), [`chip`](#chip), [`led`](#led), [`label`](#label) | `at` | own | – | the map, a rack, a device, a group (chip and label also an endpoint) |
+| [`badge`](#badge), [`chip`](#chip), [`led`](#led), [`label`](#label) | `at` | own | – | the map, a rack, a device, a group (chip and label also an endpoint, chip also a drawer) |
 | [`group`](#group) | `at` | – | badge, chip, led, label, fan | the map, a rack, a device |
+| [`drawer`](#drawer) | `at` | `size`, opens to fit its chips | chip | the map, a rack, a device |
 | [`ports`](#ports-and-port) | `at` | – | port | the map, a rack, a device |
 | [`pool`](#pool-hdd-ssd-bay) | `at` | `size` | hdd, ssd, bay | the map, a rack, a device |
 | [`hdd`, `ssd`, `bay`](#pool-hdd-ssd-bay) | `at` | 27 × 36 | – | the map, a rack, a device, a pool |
@@ -273,9 +274,25 @@ From left: running; stopped (red ring); running with an update (green ring); sto
 | `update_entity` | | A blinking **green** ring when this entity is `on`, `true`, `1` or a number above 0 – e.g. an `update.*` entity or a pending-updates count. While it is unavailable the tooltip says the update status is unknown |
 | `small_image` | | A small logo at the lower right, e.g. the app a database container belongs to. An image URL like `image` |
 | `small_entity` | | A small number at the lower right, e.g. pending OS updates. Hidden at 0, `99+` above 99, `?` while the entity has no data. Not together with `small_image` |
+| `cpu_entity` | | CPU use in % (0–100), drawn as the outer gauge ring inside the chip – see [Gauges](#gauges) |
+| `ram_entity` | | Memory use in % (0–100), drawn as the inner gauge ring inside the chip – see [Gauges](#gauges) |
 | `url` | | Opened in a new tab on click. Web links (`https://…`, `/lovelace/…`) and app links such as `obsidian://…` or `ssh://…` work. A link needs a scheme or a leading `/` (`grafana.example.com`, `nas:8080` or `nas.lan:5000` alone is rejected, `//host` too; `tel:`/`sms:` numbers work); `javascript:`, `data:`, `vbscript:`, `file:`, `blob:` and `about:` links, spaces, control characters and `\` are rejected |
 
 The screenshots in this documentation show a letter where your logo image would be – no logos are shipped with the card. Images under `config/www/` are available as `/local/…`; e.g. `config/www/ha-homelab-map/logos/grafana.svg` is `/local/ha-homelab-map/logos/grafana.svg`. With the **Animations** switch off, the rings stay lit (red wins over green).
+
+#### Gauges
+
+With `cpu_entity` and/or `ram_entity`, two thin rings inside the chip show how busy the container is, and the logo shrinks to make room.
+
+{{scene:gauges}}
+
+From left: idle; CPU above 70 % (orange); memory above 90 % (red); CPU only.
+
+- The outer ring is CPU (cyan), the inner ring memory (violet). Each fills clockwise from the top, from 0 to 100 %.
+- A ring turns **orange** from 70 % and **red** from 90 %.
+- A ring is hidden at 0 and while its entity has no number. Both values are in the chip's tooltip.
+- The rings are inside the chip, so the red and green status rings around it work as usual.
+- Use sensors that report % of the container's limit, e.g. the CPU and memory-percentage sensors of a Docker monitoring integration.
 
 ### `led`
 
@@ -333,6 +350,37 @@ Clicking the count hides the group; the count turns bold while the group is hidd
 | `items` | Badges, chips, LEDs, labels and fans |
 
 Groups start visible. Each browser remembers which groups it has hidden.
+
+### `drawer`
+
+A round button that rolls out into a row or grid of chips – e.g. all containers of a server, kept out of the way until you need them. Click the icon to roll it out, and again to roll it in.
+
+{{scene:drawer_big}}
+
+The drawer places and sizes its chips itself, so the chips have no `at` and no `size`.
+
+With `grid`, the chips fill rows from left to right, and the drawer opens to a rectangle with rounded corners. Here 14 chips in `grid: [2, 8]` with `chip_size: 15`, inside a device:
+
+{{scene:drawer_small}}
+
+Closed, the drawer is a circle with its icon. The small number at the lower right counts its chips with an update, and a blinking **red** ring around the circle means at least one hidden chip is down. Once open, each chip shows its own rings:
+
+{{image:drawer_closed}}
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `at` | **required** | Top-left corner of the closed circle; the open drawer grows right and down from it |
+| `size` | `32` | Diameter of the closed circle in px |
+| `icon` | **required** | An MDI icon such as `mdi:docker` |
+| `icon_color` | card `icon_color` | Colour of the icon – see [Icon colour](#icon_color) |
+| `grid` | one row | `[rows, columns]`, e.g. `[2, 14]`. The chips fill the first row from left to right, then the next. They must fit: at most rows × columns chips |
+| `chip_size` | `16` | Diameter of every chip in px |
+| `items` | **required** | Chips only, without `at` and `size` |
+
+- Chips sit 4 px apart and start 4 px right of the circle. The open drawer is `size + 4 + columns × chip_size + (columns − 1) × 4 + padding` wide, and as tall as the chips (2 px padding) or `size`, whichever is more.
+- The map always reserves the open size, so opening a drawer never moves anything else – leave that room free.
+- Drawers start closed. Each browser remembers which drawers it has opened.
+- The drawer rolls out and in over 0.35 s; with the **Animations** switch off or reduced motion, it opens at once.
 
 ### `ports` and `port`
 
@@ -684,6 +732,7 @@ The card editor opens in a visual mode that writes the same YAML: drag items, re
 
 - Every change is checked with the card's validation first; a change that would make the configuration invalid is not applied, and the message below the map says why.
 - Rack devices and fan panels snap to half units and move with the **Up** and **Down** keys only.
+- Chips in a drawer can't be dragged: the drawer places them. Move the drawer, or change its `grid` and `chip_size`.
 - Hover the map to read the coordinates under the cursor in its bottom-right corner, like the [debug](#debug) overlay.
 - Saving from the visual editor rewrites the YAML, so comments and custom formatting are not kept.
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- `drawer`: a round button that rolls out into a row or grid of chips on click, e.g. all containers of a server. `grid: [rows, columns]` and `chip_size` lay the chips out automatically (chips inside have no `at` or `size`); with two or more rows it opens to a rectangle with rounded corners. Closed, it shows how many of its chips have an update and blinks red while a hidden chip is down. Drawers start closed and each browser remembers which ones it opened. The map reserves the open size, so nothing moves when a drawer opens.
+- Chip gauges: `cpu_entity` and `ram_entity` (% values) draw two thin rings inside a chip – CPU outside, memory inside – orange from 70 % and red from 90 %, hidden at 0 or without data. Both values are in the chip's tooltip.
+- Visual editor: drawers with `grid` and `chip_size` fields; chips in a drawer have no position or size fields and can't be dragged.
+
 ## 1.4.0
 
 ### Features

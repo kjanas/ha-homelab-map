@@ -24,12 +24,14 @@ const fin = (name, a) =>
     if (typeof v === "number" && !Number.isFinite(v)) throw new TypeError(`${name} arg ${i} non-finite`);
   });
 let calls = 0;
+const arcs = [];
 const asyncChecks = [];
 Node_.prototype.getContext = () =>
   new Proxy({}, {
     get: (t, k) => (k in t ? t[k] : (...a) => {
       calls++;
       fin(String(k), a);
+      if (k === "arc") arcs.push(a.slice(0, 3).map((v) => Math.round(v * 10) / 10).join(","));
       if (k === "setLineDash") fin("dash", a[0]);
       if (k === "createLinearGradient") return { addColorStop: (o) => fin("stop", [o]) };
     }),
@@ -285,6 +287,27 @@ expect(
   { items: [{ type: "chip", id: "c", at: [0, 0], image: "/a.svg", small_entity: "x" }] },
   "items[0].small_entity: expected an entity id",
 );
+expect(
+  "chip cpu_entity bad",
+  { items: [{ type: "chip", id: "c", at: [0, 0], image: "/a.svg", cpu_entity: "cpu" }] },
+  "items[0].cpu_entity: expected an entity id",
+);
+expect(
+  "chip ram_entity bad",
+  { items: [{ type: "chip", id: "c", at: [0, 0], image: "/a.svg", ram_entity: 5 }] },
+  "items[0].ram_entity: expected an entity id",
+);
+const DR = (items, extra = {}) => ({ type: "drawer", id: "dr", at: [0, 0], icon: "mdi:docker", chip_size: 28, items, ...extra });
+const DC = (id) => ({ type: "chip", id, image: "/a.svg" });
+expect("drawer without icon", { items: [{ type: "drawer", id: "dr", at: [0, 0], items: [DC("c1")] }] }, "items[0].icon: required");
+expect("drawer without chips", { items: [DR([])] }, "items[0].items: a drawer needs at least one chip");
+expect("drawer with a badge", { items: [DR([B()])] }, "a drawer can contain only: chip");
+expect("drawer in a group", { items: [G([DR([DC("c1")])])] }, "a group can contain only");
+expect("drawer chip with at", { items: [DR([{ ...DC("c1"), at: [0, 0] }])] }, "items[0].items[0].at: the drawer places its chips");
+expect("drawer chip with size", { items: [DR([{ ...DC("c1"), size: 20 }])] }, "items[0].items[0].size: the drawer sizes its chips");
+expect("drawer grid too small", { items: [DR([DC("c1"), DC("c2"), DC("c3")], { grid: [1, 2] })] }, "items[0].grid: 3 chips do not fit in 1 × 2");
+expect("drawer grid not whole", { items: [DR([DC("c1")], { grid: [1.5, 2] })] }, "items[0].grid: expected [rows, columns]");
+expect("drawer chip_size", { items: [DR([DC("c1")], { chip_size: 0 })] }, "items[0].chip_size: expected a chip diameter in px");
 const PS = (items = [], extra = {}) => ({ type: "ports", id: "ps", at: [0, 0], items, ...extra });
 const P = (extra = {}) => ({ type: "port", id: "p1", at: [0, 0], entity: "sensor.p1_rate", ...extra });
 expect("port outside ports", { items: [D({ items: [P()] })] }, "a device can contain only");
@@ -1363,6 +1386,138 @@ try {
     "chip without data shows ?, unknown update and unrecognised up state are reported",
     `${count.textContent} ${title.includes("update status unknown")} ${warned.some((m) => m.includes("'online'"))}`,
     "? true true",
+  );
+}
+{
+  let stored = null;
+  window.localStorage = {
+    getItem: (k) => (k === "ha-homelab-map:open-drawers" ? stored : null),
+    setItem: (k, v) => {
+      if (k === "ha-homelab-map:open-drawers") stored = v;
+    },
+  };
+  const dc = new CardClass();
+  dc.setConfig({ items: [DR([DC("c1"), DC("c2")], { size: 32 })] });
+  dc.hass = { states: {} };
+  const frame = () => dc.shadowRoot.querySelectorAll("rect").find((r) => r.parentNode && /\bdrawer\b/.test(r.parentNode.attrs.class || ""));
+  const shownIn = (c) => c.shadowRoot.querySelectorAll("g").filter((g) => /\bchip\b/.test(g.attrs.class || "") && g.style.display !== "none").length;
+  const closed = `${frame().attrs.width}/${frame().attrs.rx} ${shownIn(dc)}`;
+  const button = dc.shadowRoot.querySelectorAll("g").find((g) => g.dataset && g.dataset.drawer === "dr");
+  const click = () => {
+    dc.shadowRoot.querySelectorAll("ha-card")[0].dispatch("click", { target: { closest: () => button }, stopPropagation() {}, preventDefault() {} });
+    for (const f of frames.splice(0)) f(1000);
+  };
+  click();
+  const opened = `${frame().attrs.width} ${shownIn(dc)} ${stored}`;
+  const again = new CardClass();
+  again.setConfig({ items: [DR([DC("c1"), DC("c2")], { size: 32 })] });
+  again.hass = { states: {} };
+  const remembered = shownIn(again);
+  click();
+  const rolledIn = `${frame().attrs.width} ${shownIn(dc)} ${stored}`;
+  delete window.localStorage;
+  check(
+    "drawer: round when closed, oval with chips when open, remembered, rolls back in",
+    `${closed} | ${opened} | ${remembered} | ${rolledIn}`,
+    '32/16 0 | 98 2 ["dr"] | 2 | 32 0 []',
+  );
+}
+{
+  const gc = new CardClass();
+  gc.setConfig({ items: [DR([DC("c1"), DC("c2"), DC("c3")], { size: 24, chip_size: 16, grid: [2, 2] })] });
+  gc.hass = { states: {} };
+  const frame = () => gc.shadowRoot.querySelectorAll("rect").find((r) => r.parentNode && /\bdrawer\b/.test(r.parentNode.attrs.class || ""));
+  const shape = () => ["width", "height", "rx"].map((k) => frame().attrs[k]).join("/");
+  const cells = gc.shadowRoot.querySelectorAll("circle").filter((c) => /\bchip-bg\b/.test(c.attrs.class || "")).map((c) => `${c.attrs.cx},${c.attrs.cy}`);
+  const closed = shape();
+  const button = gc.shadowRoot.querySelectorAll("g").find((g) => g.dataset && g.dataset.drawer === "dr");
+  gc.shadowRoot.querySelectorAll("ha-card")[0].dispatch("click", { target: { closest: () => button }, stopPropagation() {}, preventDefault() {} });
+  for (const f of frames.splice(0)) f(1000);
+  check(
+    "drawer grid: chips fill rows of 2, closed circle, open rounded rectangle",
+    `${cells.join(" ")} | ${closed} | ${shape()}`,
+    "36,10 56,10 36,30 | 24/24/12 | 66/40/10",
+  );
+}
+{
+  let stored = "[]";
+  window.localStorage = { getItem: (k) => (k === "ha-homelab-map:animate" ? "0" : stored), setItem: (k, v) => (stored = v) };
+  const rc = new CardClass();
+  const st = (id) => ({ ...DC(id), status_entity: `sensor.${id}` });
+  rc.setConfig({ animation_toggle: true, items: [DR([st("c1"), st("c2")], { size: 32 })] });
+  const draw = (states) => {
+    arcs.length = 0;
+    rc.hass = { states: S(states) };
+    return [...new Set(arcs.filter((a) => /,(17|15)$/.test(a)))].join(" ") || "none";
+  };
+  const bad = { "sensor.c1": "running", "sensor.c2": "exited" };
+  rc.hass = { states: {} };
+  for (const f of frames.splice(0)) f(0);
+  const fine = draw({ "sensor.c1": "running", "sensor.c2": "running" });
+  const closed = draw(bad);
+  const title = rc.shadowRoot.querySelectorAll("title").map((t) => t.textContent).find((t) => t.startsWith("dr "));
+  const button = rc.shadowRoot.querySelectorAll("g").find((g) => g.dataset && g.dataset.drawer === "dr");
+  rc.shadowRoot.querySelectorAll("ha-card")[0].dispatch("click", { target: { closest: () => button }, stopPropagation() {}, preventDefault() {} });
+  const open = draw({ ...bad, "sensor.c1": "on" });
+  delete window.localStorage;
+  check(
+    "drawer: a down chip blinks red on the closed drawer, on the chip itself once open",
+    `${fine} | ${closed} | ${title} | ${open}`,
+    "none | 16,16,17 | dr · 2 items · 1 down · click to roll out | 82,16,15",
+  );
+}
+{
+  const uc = new CardClass();
+  const up = (id) => ({ ...DC(id), update_entity: `binary_sensor.${id}` });
+  uc.setConfig({ items: [DR([up("c1"), up("c2"), DC("c3")])] });
+  const badge = () => uc.shadowRoot.querySelectorAll("g").find((g) => /\bdrawer-count\b/.test(g.attrs.class || ""));
+  const title = () => uc.shadowRoot.querySelectorAll("title").map((t) => t.textContent).find((t) => t.startsWith("dr "));
+  const seen = (states) => {
+    uc.hass = { states: S(states) };
+    const b = badge();
+    return `${b.style.display === "none" ? "hidden" : b.querySelectorAll("text")[0].textContent}`;
+  };
+  const none = seen({ "binary_sensor.c1": "off", "binary_sensor.c2": "unavailable" });
+  const one = seen({ "binary_sensor.c1": "on", "binary_sensor.c2": "off" });
+  const two = seen({ "binary_sensor.c1": "on", "binary_sensor.c2": "on" });
+  check(
+    "drawer: update count from its chips on the closed drawer, in the title",
+    `${none} ${one} ${two} | ${title()}`,
+    "hidden 1 2 | dr · 3 items · 2 updates available · click to roll out",
+  );
+}
+{
+  const gc = new CardClass();
+  gc.setConfig({
+    items: [{
+      type: "chip",
+      id: "c",
+      at: [0, 0],
+      size: 28,
+      icon: "mdi:server",
+      cpu_entity: "sensor.cpu",
+      ram_entity: { entity: "sensor.mem", attribute: "pct" },
+    }],
+  });
+  const gauges = () => gc.shadowRoot.querySelectorAll("circle").filter((c) => /\bchip-gauge\b/.test(c.attrs.class || ""));
+  const tracks = () => gc.shadowRoot.querySelectorAll("circle").filter((c) => /\bchip-track\b/.test(c.attrs.class || ""));
+  const title = () => gc.shadowRoot.querySelectorAll("title").map((t) => t.textContent).find((t) => t.startsWith("c "));
+  gc.hass = { states: S({ "sensor.cpu": "25", "sensor.mem": { state: "x", attributes: { pct: 95 } } }) };
+  const [cpu, ram] = gauges();
+  const len = (c) => Number(c.attrs["stroke-dasharray"].split(" ")[0]);
+  const full = (c) => Number(c.attrs["stroke-dasharray"].split(" ")[1]);
+  check(
+    "chip gauges: cpu quarter ring, ram above crit, two tracks, values in title",
+    `${tracks().length} ${Math.round((len(cpu) / full(cpu)) * 100)} ${cpu.attrs.class} | ${
+      Math.round((len(ram) / full(ram)) * 100)
+    } ${ram.attrs.class} | ${title()}`,
+    "2 25 chip-gauge cpu | 95 chip-gauge ram crit | c · CPU 25 % · RAM 95 %",
+  );
+  gc.hass = { states: S({ "sensor.cpu": "150", "sensor.mem": "unavailable" }) };
+  check(
+    "chip gauges: cpu capped at a full ring in crit colour, unavailable ram hidden",
+    `${Math.round((len(cpu) / full(cpu)) * 100)} ${cpu.attrs.class} | ${ram.style.display} | ${title()}`,
+    "100 chip-gauge cpu crit | none | c · CPU 150 % · RAM unavailable",
   );
 }
 {

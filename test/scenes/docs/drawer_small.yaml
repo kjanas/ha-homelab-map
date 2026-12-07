@@ -1,0 +1,31 @@
+type: custom:ha-homelab-map
+items:
+  - type: device
+    id: server
+    at: [0, 0]
+    size: [190, 70]
+    items:
+      - {type: chip, id: server_logo, at: [5, 3], size: 16, image: /local/ha-homelab-map/logos/debian.svg}
+      - {type: label, id: server_name, at: [26, 6], text: Server, size: 12, bold: true}
+      - type: drawer
+        id: small
+        at: [10, 24]
+        size: 16
+        grid: [2, 8]
+        chip_size: 15
+        icon: "mdi:docker"
+        items:
+          - {type: chip, id: small_1, image: /local/ha-homelab-map/logos/home-assistant.svg, status_entity: sensor.small_1_state, update_entity: binary_sensor.small_1_update}
+          - {type: chip, id: small_2, image: /local/ha-homelab-map/logos/grafana.svg, status_entity: sensor.small_2_state, update_entity: binary_sensor.small_2_update}
+          - {type: chip, id: small_3, image: /local/ha-homelab-map/logos/mosquitto.svg, status_entity: sensor.small_3_state, update_entity: binary_sensor.small_3_update}
+          - {type: chip, id: small_4, image: /local/ha-homelab-map/logos/postgres.svg, status_entity: sensor.small_4_state, update_entity: binary_sensor.small_4_update}
+          - {type: chip, id: small_5, image: /local/ha-homelab-map/logos/redis.svg, status_entity: sensor.small_5_state, update_entity: binary_sensor.small_5_update}
+          - {type: chip, id: small_6, image: /local/ha-homelab-map/logos/nginx.svg, status_entity: sensor.small_6_state, update_entity: binary_sensor.small_6_update}
+          - {type: chip, id: small_7, image: /local/ha-homelab-map/logos/immich.svg, status_entity: sensor.small_7_state, update_entity: binary_sensor.small_7_update}
+          - {type: chip, id: small_8, image: /local/ha-homelab-map/logos/traefik.svg, status_entity: sensor.small_8_state, update_entity: binary_sensor.small_8_update}
+          - {type: chip, id: small_9, image: /local/ha-homelab-map/logos/portainer.svg, status_entity: sensor.small_9_state, update_entity: binary_sensor.small_9_update}
+          - {type: chip, id: small_10, image: /local/ha-homelab-map/logos/influxdb.svg, status_entity: sensor.small_10_state, update_entity: binary_sensor.small_10_update}
+          - {type: chip, id: small_11, image: /local/ha-homelab-map/logos/esphome.svg, status_entity: sensor.small_11_state, update_entity: binary_sensor.small_11_update}
+          - {type: chip, id: small_12, image: /local/ha-homelab-map/logos/node-red.svg, status_entity: sensor.small_12_state, update_entity: binary_sensor.small_12_update}
+          - {type: chip, id: small_13, image: /local/ha-homelab-map/logos/paperless.svg, status_entity: sensor.small_13_state, update_entity: binary_sensor.small_13_update}
+          - {type: chip, id: small_14, image: /local/ha-homelab-map/logos/cloudflared.svg, status_entity: sensor.small_14_state, update_entity: binary_sensor.small_14_update}

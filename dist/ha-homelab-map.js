@@ -1,5 +1,5 @@
 const CARD_TYPE = "ha-homelab-map";
-const VERSION = "1.4.0";
+const VERSION = "1.4.5";
 
 const RACK = Object.freeze({ unit: 32, width: Math.round((32 * 482.6) / 44.45), cap: 10, inset: 21 });
 const RACK_SIDES = ["left", "right"];
@@ -26,6 +26,8 @@ const LED = Object.freeze({
 const UP_STATES = ["on", "true", "1", "running", "home", "ok"];
 const UPDATE_STATES = ["on", "true", "1"];
 const CHIP = Object.freeze({ size: 16, inner: 0.7, blinkSeconds: 1.6, small: 0.26, count: 0.36, smallAt: 0.72 });
+const DRAWER = Object.freeze({ size: 32, icon: 0.56, ms: 350, gap: 4, pad: 2 });
+const GAUGE = Object.freeze({ cpu: 0.82, ram: 0.6, width: 0.075, inner: 0.48, warn: 70, crit: 90 });
 const BADGE = Object.freeze({ size: 8, padX: 2, padY: 2, iconScale: 1.25 });
 const BADGE_MAX = Object.freeze({ "": 99, "%": 100, "°C": 99, V: 999, Mbps: 999, ms: 999, W: 9999 });
 const ITEM_KEYS = {
@@ -34,10 +36,26 @@ const ITEM_KEYS = {
   rackdevice: ["type", "id", "u", "units", "side", "status_entity", "status_map", "texture", "texture_opacity", "items"],
   endpoint: ["type", "id", "at", "icon", "icon_color", "items"],
   badge: ["type", "id", "at", "entity", "icon", "icon_color", "units", "decimals", "size", "show_border", "toggle", "thresholds"],
-  chip: ["type", "id", "at", "size", "icon", "icon_color", "image", "small_image", "small_entity", "status_entity", "update_entity", "url"],
+  chip: [
+    "type",
+    "id",
+    "at",
+    "size",
+    "icon",
+    "icon_color",
+    "image",
+    "small_image",
+    "small_entity",
+    "status_entity",
+    "update_entity",
+    "cpu_entity",
+    "ram_entity",
+    "url",
+  ],
   led: ["type", "id", "at", "size", "vlan", "color", "entity", "effect", "caption"],
   label: ["type", "id", "at", "text", "size", "bold", "color", "vertical"],
   group: ["type", "id", "at", "items"],
+  drawer: ["type", "id", "at", "size", "grid", "chip_size", "icon", "icon_color", "items"],
   ports: ["type", "id", "at", "size", "speed", "icon", "icon_color", "states", "items"],
   pool: ["type", "id", "at", "size", "label", "usage_entity", "status_entity", "status_map", "thresholds", "items"],
   hdd: ["type", "id", "at", "size", "temperature", "status_entity", "status_map", "thresholds"],
@@ -48,12 +66,13 @@ const ITEM_KEYS = {
   port: ["type", "id", "at", "entity", "state", "speed", "icon_color"],
 };
 const CHILD_TYPES = {
-  top: ["rack", "device", "endpoint", "badge", "chip", "led", "label", "group", "ports", "pool", "hdd", "ssd", "bay", "fan"],
-  rack: ["rackdevice", "device", "badge", "chip", "led", "label", "group", "ports", "pool", "hdd", "ssd", "bay", "fan", "fanpanel"],
-  device: ["badge", "chip", "led", "label", "group", "ports", "pool", "hdd", "ssd", "bay", "fan"],
-  rackdevice: ["badge", "chip", "led", "label", "group", "ports", "pool", "hdd", "ssd", "bay", "fan"],
+  top: ["rack", "device", "endpoint", "badge", "chip", "led", "label", "group", "drawer", "ports", "pool", "hdd", "ssd", "bay", "fan"],
+  rack: ["rackdevice", "device", "badge", "chip", "led", "label", "group", "drawer", "ports", "pool", "hdd", "ssd", "bay", "fan", "fanpanel"],
+  device: ["badge", "chip", "led", "label", "group", "drawer", "ports", "pool", "hdd", "ssd", "bay", "fan"],
+  rackdevice: ["badge", "chip", "led", "label", "group", "drawer", "ports", "pool", "hdd", "ssd", "bay", "fan"],
   endpoint: ["chip", "label"],
   group: ["badge", "chip", "led", "label", "fan"],
+  drawer: ["chip"],
   ports: ["port"],
   pool: ["hdd", "ssd", "bay"],
 };
@@ -68,6 +87,7 @@ const TOGGLE_KEYS = {
   debug: "ha-homelab-map:debug",
 };
 const HIDDEN_GROUPS_KEY = "ha-homelab-map:hidden-groups";
+const OPEN_DRAWERS_KEY = "ha-homelab-map:open-drawers";
 const LINE_KEYS = ["id", "start_device", "start_port", "start_edge", "start_point", "end_device", "end_port", "end_edge", "end_point", "points", "flow"];
 const PORT = Object.freeze({
   size: 12,
@@ -258,6 +278,16 @@ const STYLES = `
   .chip-bg, .chip-small { fill: var(--hhm-chip); }
   .chip-small { stroke: var(--hhm-bg); stroke-width: 1; }
   .chip-count { fill: var(--hhm-text); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .drawer-hit { fill: transparent; }
+  .drawer-count { pointer-events: none; }
+  .drawer .frame { transition: none; }
+  .chip-track { fill: none; stroke: color-mix(in srgb, var(--hhm-text) 12%, var(--hhm-chip)); }
+  .chip-gauge { fill: none; stroke-linecap: round; transition: stroke-dasharray .6s ease, stroke .3s; }
+  .chip-gauge.cpu { stroke: var(--hhm-gauge-cpu, #22d3ee); }
+  .chip-gauge.ram { stroke: var(--hhm-gauge-ram, #a78bfa); }
+  .chip-gauge.warn { stroke: var(--warning-color, #ffa600); }
+  .chip-gauge.crit { stroke: var(--error-color, #db4437); }
+  @media (prefers-reduced-motion: reduce) { .chip-gauge { transition: none; } }
   .port .mdi { fill: color-mix(in srgb, var(--hhm-icon, var(--hhm-text-dim)) 40%, var(--hhm-bg)); }
   .port.up .mdi { fill: color-mix(in srgb, var(--hhm-icon, var(--hhm-text)) 92%, var(--hhm-bg)); }
   .port.slow .mdi { fill: var(--warning-color, #ffa600); }
@@ -350,7 +380,7 @@ const makeClickable = (el, key, value) => {
 };
 
 const job = (id, update) => Object.assign(update, { id });
-const ACTIVATABLE = "[data-toggle], [data-url], [data-entity]";
+const ACTIVATABLE = "[data-toggle], [data-drawer], [data-url], [data-entity]";
 
 let sharedIconHost = null;
 const iconHost = (fallback) => {
@@ -413,22 +443,25 @@ const storageFailed = (error) => {
   console.warn("ha-homelab-map: browser storage is not available, switches and groups will not be remembered", error);
 };
 
-const storedGroups = () => {
+const storedSet = (key) => {
   try {
-    return new Set(JSON.parse(window.localStorage.getItem(HIDDEN_GROUPS_KEY) || "[]"));
+    return new Set(JSON.parse(window.localStorage.getItem(key) || "[]"));
   } catch (error) {
     storageFailed(error);
     return new Set();
   }
 };
 
-const storeGroups = (ids) => {
+const storeSet = (key, ids) => {
   try {
-    window.localStorage.setItem(HIDDEN_GROUPS_KEY, JSON.stringify([...ids]));
+    window.localStorage.setItem(key, JSON.stringify([...ids]));
   } catch (error) {
     storageFailed(error);
   }
 };
+
+const storedGroups = () => storedSet(HIDDEN_GROUPS_KEY);
+const storeGroups = (ids) => storeSet(HIDDEN_GROUPS_KEY, ids);
 
 const storedOn = (key, fallback = true) => {
   try {
@@ -647,9 +680,13 @@ const resolveColor = (value, host) => {
 const themeKey = (hass) => JSON.stringify([hass?.themes?.darkMode, hass?.themes?.theme, hass?.selectedTheme]);
 const localeKey = (hass) => JSON.stringify([hass?.locale?.language, hass?.locale?.number_format]);
 
-const mapBounds = ({ boxes, ports, labels, storage, fans, chips, badges, lines }) => {
+const mapBounds = ({ boxes, ports, labels, storage, fans, chips, badges, lines, drawers = [] }) => {
   const xs = [];
   const ys = [];
+  for (const d of drawers) {
+    xs.push(d.x, d.x + d.full);
+    ys.push(d.y, d.y + d.fullH);
+  }
   for (const b of boxes) {
     xs.push(b.x, b.x + b.w);
     ys.push(b.y, b.y + b.h);
@@ -802,6 +839,39 @@ const checkEndpoint = (item, path) => {
   if (item.icon !== undefined && !isMdi(item.icon)) fail(`${path}.icon`, "expected an mdi icon such as mdi:television");
 };
 
+const checkDrawer = (item, path) => {
+  if (item.size !== undefined && !isSize(item.size)) fail(`${path}.size`, "expected a diameter in px");
+  if (item.icon === undefined) fail(`${path}.icon`, "required");
+  if (!isMdi(item.icon)) fail(`${path}.icon`, "expected an mdi icon such as mdi:docker");
+  if (!Array.isArray(item.items) || !item.items.length) fail(`${path}.items`, "a drawer needs at least one chip");
+  if (item.chip_size !== undefined && !isSize(item.chip_size)) fail(`${path}.chip_size`, "expected a chip diameter in px");
+  if (item.grid !== undefined) {
+    const whole = (v) => Number.isInteger(v) && v >= 1;
+    if (!(Array.isArray(item.grid) && item.grid.length === 2 && item.grid.every(whole))) fail(`${path}.grid`, "expected [rows, columns], whole numbers from 1");
+    const [rows, cols] = item.grid;
+    if (item.items.length > rows * cols) fail(`${path}.grid`, `${item.items.length} chips do not fit in ${rows} × ${cols}`);
+  }
+  item.items.forEach((chip, i) => {
+    if (chip?.type !== "chip") return;
+    if (chip.at !== undefined) fail(`${path}.items[${i}].at`, "the drawer places its chips – use the drawer's 'grid'");
+    if (chip.size !== undefined) fail(`${path}.items[${i}].size`, "the drawer sizes its chips – use the drawer's 'chip_size'");
+  });
+};
+
+const drawerLayout = (item) => {
+  const size = item.size ?? DRAWER.size;
+  const chip = item.chip_size ?? CHIP.size;
+  const gap = DRAWER.gap;
+  const n = (item.items || []).length;
+  const [rows, cols] = item.grid ?? [1, Math.max(1, n)];
+  const content = rows * chip + (rows - 1) * gap;
+  const height = Math.max(size, content + 2 * DRAWER.pad);
+  const pad = (height - content) / 2;
+  const left = size + gap;
+  const cells = Array.from({ length: n }, (_, i) => [left + (i % cols) * (chip + gap), pad + Math.floor(i / cols) * (chip + gap)]);
+  return { size, chip, cells, width: left + cols * chip + (cols - 1) * gap + pad, height, radius: Math.min(size / 2, chip / 2 + pad) };
+};
+
 const checkRackUnits = (item, path, ctx, parent) => {
   const units = item.units ?? (item.type === "fanpanel" ? FAN.units : 1);
   if (!isHalfU(item.u) || item.u < 1) fail(`${path}.u`, "expected a number from 1 in steps of 0.5");
@@ -888,6 +958,8 @@ const checkChip = (item, path) => {
   if (item.icon !== undefined && !isMdi(item.icon)) fail(`${path}.icon`, "expected an mdi icon such as mdi:docker");
   if (item.small_image !== undefined && !isImageUrl(item.small_image)) fail(`${path}.small_image`, "expected an image URL starting with / or http(s)://");
   if (item.small_image !== undefined && item.small_entity !== undefined) fail(path, "a chip can have 'small_image' or 'small_entity', not both");
+  checkEntity(item.cpu_entity, `${path}.cpu_entity`);
+  checkEntity(item.ram_entity, `${path}.ram_entity`);
   for (const key of ["small_entity", "status_entity", "update_entity"]) checkEntity(item[key], `${path}.${key}`);
   if (item.url !== undefined && !isLink(item.url)) {
     fail(
@@ -939,6 +1011,7 @@ const ITEM_CHECKS = {
   ssd: [checkDisk],
   bay: [checkDisk],
   chip: [checkChip],
+  drawer: [checkDrawer],
   ports: [checkPorts, checkSpeed],
   port: [checkSpeed, checkPort],
 };
@@ -960,7 +1033,7 @@ const validateItem = (item, path, parent, ctx) => {
   if (typeof item.id !== "string" || !item.id) fail(`${path}.id`, "required");
   if (ctx.ids.has(item.id)) fail(`${path}.id`, `duplicate id '${item.id}'`);
   ctx.ids.add(item.id);
-  if (!["rackdevice", "fanpanel"].includes(item.type) && !isPair(item.at)) fail(`${path}.at`, "expected [x, y]");
+  if (!["rackdevice", "fanpanel"].includes(item.type) && parentType !== "drawer" && !isPair(item.at)) fail(`${path}.at`, "expected [x, y]");
   for (const check of own(ITEM_CHECKS, item.type) ?? []) check(item, path, ctx, parent);
   if (["device", "rackdevice", "pool", "hdd", "ssd"].includes(item.type)) validateStatus(item, path);
   if (item.icon_color !== undefined && !isCssColor(item.icon_color)) fail(`${path}.icon_color`, 'expected a colour such as "#1e293b"');
@@ -1085,9 +1158,13 @@ const validateConfig = (config) => {
 };
 
 const placeItems = (items, origin, out, group = null, parent = null, owner = null) => {
-  for (const item of items || []) {
+  const layout = parent?.type === "drawer" ? drawerLayout(parent) : null;
+  for (const [index, item] of (items || []).entries()) {
     let box;
-    if (item.type === "rackdevice" || item.type === "fanpanel") {
+    if (layout) {
+      const [cx, cy] = layout.cells[index] ?? [0, 0];
+      box = { x: origin[0] + cx, y: origin[1] + cy, w: layout.chip, h: layout.chip };
+    } else if (item.type === "rackdevice" || item.type === "fanpanel") {
       const inner = RACK.width - 2 * RACK.inset;
       const half = inner / 2 - 1;
       box = {
@@ -1106,14 +1183,16 @@ const placeItems = (items, origin, out, group = null, parent = null, owner = nul
       else if (item.type === "label") box = { x, y, w: String(item.text).length * (item.size ?? LABEL.size) * 0.6, h: item.size ?? LABEL.size };
       else if (item.type === "led") box = { x, y, w: (item.size ?? LED.size)[0], h: (item.size ?? LED.size)[1] };
       else if (item.type === "chip") box = { x, y, w: item.size ?? CHIP.size, h: item.size ?? CHIP.size };
+      else if (item.type === "drawer") box = { x, y, w: item.size ?? DRAWER.size, h: item.size ?? DRAWER.size };
       else if (item.type === "pool") box = { x, y, w: item.size[0], h: item.size[1] };
       else if (item.type === "fan") box = { x, y, w: item.size ?? FAN.size, h: item.size ?? FAN.size };
       else if (DISK.types.includes(item.type)) box = { x, y, w: (item.size ?? DISK.size)[0], h: (item.size ?? DISK.size)[1] };
       else box = { x, y, w: 0, h: 0 };
     }
     out.push({ dev: item, ...box, group, owner });
-    const childOwner = ["device", "rackdevice"].includes(item.type) ? entityOf(item.status_entity) ?? null : item.type === "group" ? owner : null;
-    placeItems(item.items, [box.x, box.y], out, item.type === "group" ? item.id : group, item, childOwner);
+    const container = item.type === "group" || item.type === "drawer";
+    const childOwner = ["device", "rackdevice"].includes(item.type) ? entityOf(item.status_entity) ?? null : container ? owner : null;
+    placeItems(item.items, [box.x, box.y], out, container ? item.id : group, item, childOwner);
   }
   return out;
 };
@@ -1189,6 +1268,8 @@ class HaHomelabMap extends HTMLElement {
   #debugTip = null;
   #groupEls = new Map();
   #hiddenGroups = storedGroups();
+  #openDrawers = storedSet(OPEN_DRAWERS_KEY);
+  #drawers = [];
   #failedUpdates = new Set();
   #current = undefined;
   #iconTimers = new Map();
@@ -1256,6 +1337,7 @@ class HaHomelabMap extends HTMLElement {
     if (!target) return false;
     ev.stopPropagation();
     if (target.dataset.toggle) this.#toggleGroup(target.dataset.toggle);
+    else if (target.dataset.drawer) this.#toggleDrawer(target.dataset.drawer);
     else if (target.dataset.url) {
       if (isLink(target.dataset.url)) window.open(target.dataset.url, "_blank", "noopener");
     } else this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: target.dataset.entity }, bubbles: true, composed: true }));
@@ -1293,6 +1375,7 @@ class HaHomelabMap extends HTMLElement {
     this.#built = false;
     this.#failed = false;
     this.#hiddenGroups = storedGroups();
+    this.#openDrawers = storedSet(OPEN_DRAWERS_KEY);
     for (const key of WARNED) if (key.startsWith("missing:")) WARNED.delete(key);
     this.#applyFont();
     this.#setIconColor(this.#card, this.#config.icon_color);
@@ -1633,7 +1716,7 @@ class HaHomelabMap extends HTMLElement {
       }
       this.#gesture = null;
       if (cancelled || !g || g.kind !== "pan" || g.moved) return;
-      if (ev.target?.closest?.("[data-entity], [data-url], [data-toggle], .toggles, button")) return;
+      if (ev.target?.closest?.("[data-entity], [data-url], [data-toggle], [data-drawer], .toggles, button")) return;
       const now = performance.now();
       const last = this.#lastTap;
       if (last && now - last.t < ZOOM.tapMs && Math.hypot(ev.clientX - last.x, ev.clientY - last.y) < ZOOM.tapPx) {
@@ -1695,6 +1778,11 @@ class HaHomelabMap extends HTMLElement {
     const portParent = new Map();
     for (const p of placed) if (p.dev.type === "ports") { for (const child of p.dev.items || []) portParent.set(child.id, p.dev); }
     const badges = placed.filter((p) => p.dev.type === "badge");
+    const drawers = placed.filter((p) => p.dev.type === "drawer").map((d) => {
+      const items = chips.filter((c) => c.group === d.dev.id);
+      const layout = drawerLayout(d.dev);
+      return { ...d, items, full: Math.max(d.w, layout.width), fullH: Math.max(d.h, layout.height), radius: layout.radius, open: false, progress: 0, anim: 0 };
+    });
     const boxOf = new Map([...this.#boxes, ...ports].map((box) => [box.dev.id, box]));
     const lines = [
       ...(config.powerlines || []).map((cfg) => ({ cfg, kind: "power" })),
@@ -1712,7 +1800,7 @@ class HaHomelabMap extends HTMLElement {
       const n = line.pts.length;
       line.open = openEnd ? [n - 1, n - 2] : openStart ? [0, 1] : null;
     }
-    return { chips, storage, fans, leds, labels, ports, portParent, badges, lines };
+    return { chips, storage, fans, leds, labels, ports, portParent, badges, lines, drawers };
   }
 
   #resetStage(viewBox) {
@@ -1748,7 +1836,7 @@ class HaHomelabMap extends HTMLElement {
     return svg;
   }
 
-  #drawMap(config, svg, { chips, storage, fans, leds, labels, ports, portParent, badges, lines }) {
+  #drawMap(config, svg, { chips, storage, fans, leds, labels, ports, portParent, badges, lines, drawers }) {
     const defs = svgEl("defs", {}, svg);
     const hatch = svgEl("pattern", { id: "hhm-hatch", width: 5, height: 5, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, defs);
     svgEl("line", { class: "hatch-line", x1: 0, y1: 0, x2: 0, y2: 5 }, hatch);
@@ -1762,6 +1850,7 @@ class HaHomelabMap extends HTMLElement {
     for (const box of this.#boxes) box.el = box.dev.type === "rack" ? this.#drawRack(racks, box) : this.#drawDevice(devices, box);
     for (const box of fans) box.el = this.#drawFan(box.dev.type === "fanpanel" ? racks : devices, box);
     for (const box of storage) box.el = box.dev.type === "pool" ? this.#drawPool(devices, box) : this.#drawDisk(devices, box, defs);
+    for (const drawer of drawers) drawer.el = this.#drawDrawer(devices, drawer);
     const radius = config.line_radius ?? DEFAULTS.lineRadius;
     lines.forEach((line, i) => this.#drawLine(lineLayer, line, radius, defs, i));
     for (const line of lines) if (line.kind === "data" && line.cfg.rates_at !== undefined) this.#drawRates(badgeLayer, line);
@@ -1776,6 +1865,15 @@ class HaHomelabMap extends HTMLElement {
       if (!p.group) continue;
       if (!this.#groupEls.has(p.group)) this.#groupEls.set(p.group, []);
       this.#groupEls.get(p.group).push(p.el);
+    }
+    this.#drawers = drawers;
+    for (const drawer of drawers) {
+      for (const item of drawer.items) {
+        item.chip = this.#chips.find((c) => c.dev === item.dev);
+        if (item.chip) item.chip.drawer = drawer;
+      }
+      drawer.open = this.#openDrawers.has(drawer.dev.id);
+      this.#setDrawer(drawer, drawer.open ? 1 : 0);
     }
     this.#applyGroups();
     this.#debugLayer = null;
@@ -1802,7 +1900,13 @@ class HaHomelabMap extends HTMLElement {
   #updaters() {
     return [
       ...this.#badges.map((badge) => [[badge.dev.entity], job(badge.dev.id, () => this.#updateBadge(badge))]),
-      ...this.#chips.map((chip) => [[chip.dev.status_entity, chip.dev.update_entity, chip.dev.small_entity], job(chip.dev.id, () => this.#updateChip(chip))]),
+      ...this.#chips.map((
+        chip,
+      ) => [
+        [chip.dev.status_entity, chip.dev.update_entity, chip.dev.small_entity, chip.dev.cpu_entity, chip.dev.ram_entity],
+        job(chip.dev.id, () => this.#updateChip(chip)),
+      ]),
+      ...this.#drawers.map((drawer) => [drawer.items.map((item) => item.dev.update_entity), job(drawer.dev.id, () => this.#updateDrawer(drawer))]),
       ...this.#leds.map((led) => [[led.dev.entity], job(led.dev.id, () => this.#updateLed(led))]),
       ...this.#rates.map((rate) => [[rate.cfg.rx, rate.cfg.tx], job(`${rate.cfg.id} rates`, () => this.#updateRates(rate))]),
       ...this.#ports.map((port) => [[port.dev.entity], job(port.dev.id, () => this.#updatePort(port))]),
@@ -2280,8 +2384,20 @@ class HaHomelabMap extends HTMLElement {
     if (dev.url) makeClickable(g, "url", dev.url);
     const title = svgEl("title", {}, g);
     const r = w / 2;
-    svgEl("circle", { class: "chip-bg", cx: x + r, cy: y + r, r }, g);
-    const inner = w * CHIP.inner;
+    const cx = x + r;
+    const cy = y + r;
+    svgEl("circle", { class: "chip-bg", cx, cy, r }, g);
+    const gauges = [];
+    for (const [kind, entity] of [["cpu", dev.cpu_entity], ["ram", dev.ram_entity]]) {
+      if (!entity) continue;
+      const gr = r * GAUGE[kind];
+      const sw = w * GAUGE.width;
+      svgEl("circle", { class: "chip-track", cx, cy, r: gr, "stroke-width": sw }, g);
+      const arc = svgEl("circle", { class: `chip-gauge ${kind}`, cx, cy, r: gr, "stroke-width": sw, transform: `rotate(-90 ${cx} ${cy})` }, g);
+      arc.style.display = "none";
+      gauges.push({ kind, entity, arc, length: 2 * Math.PI * gr, dash: "", level: "" });
+    }
+    const inner = w * (gauges.length ? GAUGE.inner : CHIP.inner);
     const at = (w - inner) / 2;
     if (dev.image) imageEl({ href: dev.image, x: x + at, y: y + at, width: inner, height: inner }, g);
     else this.#drawIcon(g, dev.icon, x + at, y + at, inner);
@@ -2303,7 +2419,7 @@ class HaHomelabMap extends HTMLElement {
       cg.style.display = "none";
       count = { g: cg, text, cx: scx, cy: scy, r: cr + 0.5, shown: false };
     }
-    this.#chips.push({ dev, group, title, count, cx: x + r, cy: y + r, r: r + 1, down: false, update: false });
+    this.#chips.push({ dev, group, title, count, gauges, cx, cy, r: r + 1, down: false, update: false });
     return g;
   }
 
@@ -2383,7 +2499,7 @@ class HaHomelabMap extends HTMLElement {
     chip.down = Boolean(dev.status_entity) && !isUpState(status);
     if (dev.status_entity) this.#checkUpState(dev.status_entity, status);
     const update = dev.update_entity ? this.#state(dev.update_entity) : null;
-    chip.update = !noData(update) && (UPDATE_STATES.includes(String(update.state).toLowerCase()) || toNumber(update) > 0);
+    chip.update = this.#hasUpdate(dev);
     const parts = [dev.id];
     if (dev.status_entity) parts.push(chip.down ? `down (${status ? status.state : "missing"})` : "up");
     if (chip.update) parts.push("update available");
@@ -2400,8 +2516,45 @@ class HaHomelabMap extends HTMLElement {
       chip.count.shown = show;
       parts.push(`${raw?.attributes?.friendly_name || refName(dev.small_entity)}: ${raw ? raw.state : "missing"}`);
     }
+    for (const gauge of chip.gauges) parts.push(this.#updateGauge(gauge));
     const text = parts.join(" · ");
     if (chip.title.textContent !== text) chip.title.textContent = text;
+    if (chip.drawer) this.#setDrawerTitle(chip.drawer);
+  }
+
+  #hasUpdate(dev) {
+    const update = dev.update_entity ? this.#state(dev.update_entity) : null;
+    return !noData(update) && (UPDATE_STATES.includes(String(update.state).toLowerCase()) || toNumber(update) > 0);
+  }
+
+  #updateDrawer(drawer) {
+    const n = drawer.items.filter((item) => this.#hasUpdate(item.dev)).length;
+    const value = n ? (n > 99 ? "99+" : String(n)) : "";
+    if (drawer.count.text.textContent !== value) drawer.count.text.textContent = value;
+    const display = n ? "" : "none";
+    if (drawer.count.g.style.display !== display) drawer.count.g.style.display = display;
+    drawer.updates = n;
+    this.#setDrawerTitle(drawer);
+  }
+
+  #updateGauge(gauge) {
+    const raw = this.#state(gauge.entity);
+    const num = toNumber(raw);
+    const known = !Number.isNaN(num);
+    const pct = known ? Math.max(0, Math.min(100, num)) : 0;
+    const dash = pct > 0 ? `${((gauge.length * pct) / 100).toFixed(2)} ${gauge.length.toFixed(2)}` : "";
+    if (dash !== gauge.dash) {
+      if (dash) gauge.arc.setAttribute("stroke-dasharray", dash);
+      gauge.arc.style.display = dash ? "" : "none";
+      gauge.dash = dash;
+    }
+    const level = !known ? "" : num >= GAUGE.crit ? "crit" : num >= GAUGE.warn ? "warn" : "";
+    if (level !== gauge.level) {
+      gauge.arc.setAttribute("class", `chip-gauge ${gauge.kind}${level ? ` ${level}` : ""}`);
+      gauge.level = level;
+    }
+    const label = gauge.kind === "cpu" ? "CPU" : "RAM";
+    return known ? `${label} ${Math.round(num * 10) / 10} %` : `${label} ${raw ? raw.state : "missing"}`;
   }
 
   #badgeText(dev) {
@@ -2543,6 +2696,7 @@ class HaHomelabMap extends HTMLElement {
 
   #applyGroups() {
     for (const [id, els] of this.#groupEls) {
+      if (this.#drawers.some((d) => d.dev.id === id)) continue;
       const display = this.#hiddenGroups.has(id) ? "none" : "";
       for (const el of els) if (el.style.display !== display) el.style.display = display;
     }
@@ -2554,7 +2708,99 @@ class HaHomelabMap extends HTMLElement {
   }
 
   #isHidden(item) {
+    if (item.drawerHidden) return true;
     return Boolean(item.group) && this.#hiddenGroups.has(item.group);
+  }
+
+  #drawDrawer(parent, drawer) {
+    const { dev, x, y, w, h } = drawer;
+    const g = svgEl("g", { class: "drawer", "data-id": dev.id }, parent);
+    if (dev.icon_color !== undefined) this.#setIconColor(g, dev.icon_color);
+    drawer.frame = svgEl("rect", { class: "frame", x, y, width: w, height: h, rx: h / 2 }, g);
+    const button = svgEl("g", {}, g);
+    makeClickable(button, "drawer", dev.id);
+    drawer.title = svgEl("title", {}, button);
+    svgEl("circle", { class: "drawer-hit", cx: x + w / 2, cy: y + h / 2, r: h / 2 }, button);
+    const s = w * DRAWER.icon;
+    this.#drawIcon(button, dev.icon, x + (w - s) / 2, y + (h - s) / 2, s);
+    const r = h / 2;
+    const cx = x + r + r * CHIP.smallAt;
+    const cy = y + r + r * CHIP.smallAt;
+    const cr = CHIP.size * CHIP.count;
+    const cg = svgEl("g", { class: "drawer-count" }, g);
+    svgEl("circle", { class: "chip-small", cx, cy, r: cr }, cg);
+    const fs = cr * 1.5;
+    const text = svgEl("text", { class: "chip-count", x: cx, y: cy + fs * 0.36, "text-anchor": "middle" }, cg);
+    text.style.fontSize = `${fs}px`;
+    cg.style.display = "none";
+    drawer.count = { g: cg, text, cx, cy, r: cr + 0.5 };
+    drawer.updates = 0;
+    return g;
+  }
+
+  #setDrawer(drawer, progress) {
+    drawer.progress = progress;
+    const lerp = (a, b) => Math.round((a + (b - a) * progress) * 100) / 100;
+    const width = lerp(drawer.w, drawer.full);
+    const height = lerp(drawer.h, drawer.fullH);
+    const rx = lerp(drawer.h / 2, drawer.radius);
+    drawer.frame.setAttribute("width", String(width));
+    drawer.frame.setAttribute("height", String(height));
+    drawer.frame.setAttribute("rx", String(rx));
+    const right = drawer.x + width;
+    const bottom = drawer.y + height;
+    for (const item of drawer.items) {
+      const hidden = item.x + item.w > right + 0.01 || item.y + item.h > bottom + 0.01;
+      const display = hidden ? "none" : "";
+      if (item.el && item.el.style.display !== display) item.el.style.display = display;
+      if (item.chip) item.chip.drawerHidden = hidden;
+    }
+    this.#setDrawerTitle(drawer);
+  }
+
+  #setDrawerTitle(drawer) {
+    const parts = [drawer.dev.id];
+    if (!drawer.open) parts.push(`${drawer.items.length} items`);
+    const down = drawer.items.filter((item) => item.chip?.down).length;
+    if (down) parts.push(`${down} down`);
+    if (drawer.updates) parts.push(`${drawer.updates} ${drawer.updates === 1 ? "update" : "updates"} available`);
+    parts.push(drawer.open ? "click to roll in" : "click to roll out");
+    const text = parts.join(" · ");
+    if (drawer.title.textContent !== text) drawer.title.textContent = text;
+  }
+
+  #toggleDrawer(id) {
+    const drawer = this.#drawers.find((d) => d.dev.id === id);
+    if (!drawer) return;
+    drawer.open = !drawer.open;
+    this.#openDrawers = storedSet(OPEN_DRAWERS_KEY);
+    if (drawer.open) this.#openDrawers.add(id);
+    else this.#openDrawers.delete(id);
+    storeSet(OPEN_DRAWERS_KEY, this.#openDrawers);
+    if (drawer.anim) cancelAnimationFrame(drawer.anim);
+    drawer.anim = 0;
+    const from = drawer.progress;
+    const to = drawer.open ? 1 : 0;
+    const finish = () => {
+      this.#setDrawer(drawer, to);
+      this.#applyVisibility();
+      if (!this.#frame && !this.#timer) this.#drawFx();
+    };
+    if (reducedMotion() || !this.#animate.motion || typeof requestAnimationFrame !== "function") return finish();
+    const start = performance.now();
+    const ms = DRAWER.ms * Math.abs(to - from);
+    const step = (now) => {
+      const k = typeof now === "number" ? Math.min(1, (now - start) / Math.max(1, ms)) : 1;
+      if (k >= 1) {
+        drawer.anim = 0;
+        return finish();
+      }
+      const eased = 1 - Math.pow(1 - k, 3);
+      this.#setDrawer(drawer, from + (to - from) * eased);
+      if (!this.#frame && !this.#timer) this.#drawFx();
+      drawer.anim = requestAnimationFrame(step);
+    };
+    drawer.anim = requestAnimationFrame(step);
   }
 
   #applyAnimate() {
@@ -2767,7 +3013,12 @@ class HaHomelabMap extends HTMLElement {
       this.#leds.some((led) => this.#ledMoving(led) && !this.#isHidden(led)) ||
       this.#disks.some(({ spin }) => spin && !spin.stopped) ||
       this.#fans.some((fan) => fan.rps > 0 && !this.#isHidden(fan)) ||
-      this.#chips.some((chip) => (chip.down || chip.update) && !this.#isHidden(chip));
+      this.#chips.some((chip) => (chip.down || chip.update) && !this.#isHidden(chip)) ||
+      this.#drawers.some((drawer) => this.#drawerDown(drawer));
+  }
+
+  #drawerDown(drawer) {
+    return drawer.items.some((item) => item.chip?.down && item.chip.drawerHidden);
   }
 
   #applyVisibility() {
@@ -2883,6 +3134,26 @@ class HaHomelabMap extends HTMLElement {
       ctx.arc(chip.cx, chip.cy, chip.r, 0, 2 * Math.PI);
       ctx.stroke();
       if (cut) ctx.restore();
+    }
+    for (const drawer of this.#drawers) {
+      if (!this.#drawerDown(drawer)) continue;
+      const r = drawer.h / 2 + 1;
+      const cx = drawer.x + drawer.h / 2;
+      const cy = drawer.y + drawer.h / 2;
+      const { count } = drawer;
+      ctx.globalAlpha = pulse;
+      ctx.strokeStyle = this.#ringPaint.down;
+      if (drawer.updates) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(cx - r - 2, cy - r - 2, 2 * r + 4, 2 * r + 4);
+        ctx.arc(count.cx, count.cy, count.r, 0, 2 * Math.PI);
+        ctx.clip("evenodd");
+      }
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, 2 * Math.PI);
+      ctx.stroke();
+      if (drawer.updates) ctx.restore();
     }
     ctx.globalAlpha = 1;
   }

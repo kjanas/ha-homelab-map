@@ -1,0 +1,15 @@
+type: custom:ha-homelab-map
+items:
+  - type: drawer
+    id: big
+    at: [0, 0]
+    size: 36
+    chip_size: 28
+    icon: "mdi:docker"
+    items:
+      - {type: chip, id: big_1, image: /local/ha-homelab-map/logos/home-assistant.svg, status_entity: sensor.big_1_state, update_entity: binary_sensor.big_1_update}
+      - {type: chip, id: big_2, image: /local/ha-homelab-map/logos/grafana.svg, status_entity: sensor.big_2_state, update_entity: binary_sensor.big_2_update}
+      - {type: chip, id: big_3, image: /local/ha-homelab-map/logos/mosquitto.svg, status_entity: sensor.big_3_state, update_entity: binary_sensor.big_3_update}
+      - {type: chip, id: big_4, image: /local/ha-homelab-map/logos/postgres.svg, status_entity: sensor.big_4_state, update_entity: binary_sensor.big_4_update}
+      - {type: chip, id: big_5, image: /local/ha-homelab-map/logos/redis.svg, status_entity: sensor.big_5_state, update_entity: binary_sensor.big_5_update}
+      - {type: chip, id: big_6, image: /local/ha-homelab-map/logos/nginx.svg, status_entity: sensor.big_6_state, update_entity: binary_sensor.big_6_update}

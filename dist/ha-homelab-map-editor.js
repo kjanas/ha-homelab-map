@@ -1,6 +1,6 @@
 const CARD_TYPE = "ha-homelab-map";
 const EDITOR_TYPE = `${CARD_TYPE}-editor`;
-const VERSION = "1.4.0";
+const VERSION = "1.4.5";
 const SVG_NS = "http://www.w3.org/2000/svg";
 const HISTORY = 100;
 const SNAPS = [1, 5, 10];
@@ -30,6 +30,7 @@ export const NEW_ITEM = {
   led: { color: "green" },
   label: { text: "Label", size: 10 },
   group: { items: [] },
+  drawer: { icon: "mdi:docker", items: [] },
   ports: { size: 12, items: [] },
   pool: { size: [100, 48] },
   hdd: {},
@@ -50,6 +51,7 @@ const ICONS = {
   led: "mdi:led-on",
   label: "mdi:format-text",
   group: "mdi:group",
+  drawer: "mdi:tray-full",
   ports: "mdi:ethernet",
   port: "mdi:ethernet-cable",
   pool: "mdi:database",
@@ -59,7 +61,7 @@ const ICONS = {
   fan: "mdi:fan",
 };
 
-const ENTITY_KEYS = ["entity", "status_entity", "update_entity", "small_entity", "usage_entity", "temperature", "rx", "tx"];
+const ENTITY_KEYS = ["entity", "status_entity", "update_entity", "small_entity", "cpu_entity", "ram_entity", "usage_entity", "temperature", "rx", "tx"];
 const YAML_KEYS = ["status_map", "states", "thresholds", "range", "vlans"];
 const BOOL_KEYS = ["show_border", "bold", "vertical"];
 
@@ -70,6 +72,9 @@ export const LABELS = {
   size: "Size",
   size_w: "Width",
   size_h: "Height",
+  grid_rows: "Rows",
+  grid_cols: "Columns",
+  chip_size: "Chip size",
   units: "Units",
   u: "Top unit (U)",
   side: "Side",
@@ -96,6 +101,8 @@ export const LABELS = {
   entity: "Entity",
   status_entity: "Status entity",
   status_map: "Status map (state: ok, warn, down)",
+  cpu_entity: "CPU entity",
+  ram_entity: "RAM entity",
   update_entity: "Update entity",
   usage_entity: "Usage entity",
   temperature: "Temperature entity",
@@ -166,6 +173,8 @@ export const setPair = (obj, key, a, b) => {
   else obj[key] = [Number(a), Number(b)];
   return true;
 };
+
+const inDrawer = (config, item) => Boolean(item?.id) && findItem(config, item.id)?.parent?.type === "drawer";
 
 const halfPair = (names) => ({ error: `Fill in both ${names} fields, or clear both to remove the value.` });
 
@@ -266,9 +275,14 @@ export const addItem = (config, type, parentId = null, at = [20, 20]) => {
     if (u === null) return { error: `No free unit left in rack '${parent.id}'.` };
     item.u = u;
   } else if (type === "port") item.at = [(parent.items || []).length * ((parent.size ?? 12) + 2), 0];
+  else if (parent?.type === "drawer") delete item.size;
   else item.at = parent ? [10, 10] : at;
   if (type === "ports") {
     item.items.push({ type: "port", id: uniqueId(config, `${item.id}_1`, new Set([...allIds(config), item.id])), at: [0, 0], state: "active" });
+  }
+  if (type === "drawer") {
+    const { size: _size, ...chip } = clone(NEW_ITEM.chip);
+    item.items.push({ type: "chip", id: uniqueId(config, `${item.id}_1`, new Set([...allIds(config), item.id])), ...chip });
   }
   if (parent) (parent.items = parent.items || []).push(item);
   else config.items.push(item);
@@ -359,7 +373,8 @@ export const switchLineKind = (config, id) => {
 
 export const itemSchema = (type, config, item = {}) => {
   const { ITEM_KEYS, TEXTURES } = kit();
-  const keys = ITEM_KEYS[type].filter((k) => k !== "type" && k !== "items");
+  const placed = type === "chip" && inDrawer(config, item);
+  const keys = ITEM_KEYS[type].filter((k) => k !== "type" && k !== "items" && !(placed && (k === "at" || k === "size")));
   const vlans = Object.keys(config.vlans || {});
   const groups = [];
   walkItems(config.items, (it) => {
@@ -369,6 +384,9 @@ export const itemSchema = (type, config, item = {}) => {
   for (const key of keys) {
     if (key === "id") fields.push({ name: "id", required: true, selector: { text: {} } });
     else if (key === "at") fields.push({ type: "grid", name: "", schema: [{ name: "at_x", selector: num(1) }, { name: "at_y", selector: num(1) }] });
+    else if (key === "grid") {
+      fields.push({ type: "grid", name: "", schema: [{ name: "grid_rows", selector: num(1, 1) }, { name: "grid_cols", selector: num(1, 1) }] });
+    } else if (key === "chip_size") fields.push({ name: "chip_size", selector: num(1, 1) });
     else if (key === "size" && PAIR_SIZE.includes(type)) {
       fields.push({ type: "grid", name: "", schema: [{ name: "size_w", selector: num(1, 1) }, { name: "size_h", selector: num(1, 1) }] });
     } else if (key === "size") fields.push({ name: "size", selector: num(1, 1) });
@@ -431,8 +449,11 @@ export const cardSchema = () => [
 
 export const itemToForm = (item) => {
   const data = {};
-  for (const [k, v] of Object.entries(item)) if (k !== "items" && k !== "type" && k !== "at" && !(k === "size" && Array.isArray(v))) data[k] = v;
+  for (const [k, v] of Object.entries(item)) {
+    if (k !== "items" && k !== "type" && k !== "at" && k !== "grid" && !(k === "size" && Array.isArray(v))) data[k] = v;
+  }
   if (Array.isArray(item.at)) [data.at_x, data.at_y] = item.at;
+  if (Array.isArray(item.grid)) [data.grid_rows, data.grid_cols] = item.grid;
   if (Array.isArray(item.size)) [data.size_w, data.size_h] = item.size;
   if (item.units === true) data.units = "true";
   return data;
@@ -441,9 +462,13 @@ export const itemToForm = (item) => {
 export const formToItem = (config, id, data) => {
   const item = findItem(config, id)?.item;
   if (!item) return false;
+  const placed = item.type === "chip" && inDrawer(config, item);
   for (const key of kit().ITEM_KEYS[item.type]) {
     if (key === "type" || key === "items") continue;
-    if (key === "at") {
+    if (placed && (key === "at" || key === "size")) continue;
+    if (key === "grid") {
+      if (!setPair(item, "grid", data.grid_rows, data.grid_cols)) return halfPair("rows and columns");
+    } else if (key === "at") {
       if (!setPair(item, "at", data.at_x, data.at_y)) return halfPair("X and Y");
     } else if (key === "size" && PAIR_SIZE.includes(item.type)) {
       if (!setPair(item, "size", data.size_w, data.size_h)) return halfPair("width and height");
@@ -982,7 +1007,7 @@ export class HaHomelabMapEditor extends HTMLElement {
         return;
       }
       this.#select({ kind: "item", id: item.id });
-      this.#drag = { mode: "move", id: item.id, start: p, at: clone(item.at), u: item.u };
+      if (!inDrawer(this.#config, item)) this.#drag = { mode: "move", id: item.id, start: p, at: clone(item.at), u: item.u };
     } else if (lhit) this.#select({ kind: "line", id: lhit.dataset.line });
     else this.#select(null);
     if (this.#drag) {
@@ -1212,6 +1237,7 @@ export class HaHomelabMapEditor extends HTMLElement {
     const id = this.#sel.id;
     this.#apply((draft) => {
       const item = findItem(draft, id).item;
+      if (inDrawer(draft, item)) return false;
       if (UNIT_TYPES.includes(item.type)) item.u = Math.max(1, item.u + Math.sign(y) * 0.5);
       else item.at = [item.at[0] + x, item.at[1] + y];
       return true;

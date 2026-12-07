@@ -1,0 +1,11 @@
+type: custom:ha-homelab-map
+items:
+  - type: device
+    id: server
+    at: [0, 0]
+    size: [160, 44]
+    items:
+      - {type: chip, id: idle, at: [10, 8], size: 28, image: /local/ha-homelab-map/logos/home-assistant.svg, status_entity: sensor.ha_state, cpu_entity: sensor.ha_cpu, ram_entity: sensor.ha_mem}
+      - {type: chip, id: busy, at: [48, 8], size: 28, image: /local/ha-homelab-map/logos/immich.svg, status_entity: sensor.immich_state, cpu_entity: sensor.immich_cpu, ram_entity: sensor.immich_mem}
+      - {type: chip, id: hot, at: [86, 8], size: 28, image: /local/ha-homelab-map/logos/postgres.svg, status_entity: sensor.pg_state, cpu_entity: sensor.pg_cpu, ram_entity: sensor.pg_mem}
+      - {type: chip, id: cpu_only, at: [124, 8], size: 28, image: /local/ha-homelab-map/logos/redis.svg, status_entity: sensor.redis_state, cpu_entity: sensor.redis_cpu}

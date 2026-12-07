@@ -4,7 +4,7 @@
 
 - [The basics](#the-basics)
 - [Card options](#card-options)
-- [Items](#items): [rack](#rack), [rackdevice](#rackdevice), [device](#device), [endpoint](#endpoint), [device status](#device-status), [textures](#textures), [badge](#badge), [thresholds](#thresholds), [chip](#chip), [led](#led), [label](#label), [group](#group), [ports and port](#ports-and-port), [pool, hdd, ssd, bay](#pool-hdd-ssd-bay), [fanpanel and fan](#fanpanel-and-fan)
+- [Items](#items): [rack](#rack), [rackdevice](#rackdevice), [device](#device), [endpoint](#endpoint), [device status](#device-status), [textures](#textures), [badge](#badge), [thresholds](#thresholds), [chip](#chip), [gauges](#gauges), [led](#led), [label](#label), [group](#group), [drawer](#drawer), [ports and port](#ports-and-port), [pool, hdd, ssd, bay](#pool-hdd-ssd-bay), [fanpanel and fan](#fanpanel-and-fan)
 - [Lines](#lines): [where a line starts and ends](#where-a-line-starts-and-ends), [points](#points), [line_radius](#line_radius), [open ends](#open-ends)
 - [Datalines](#datalines): [vlans](#vlans), [flow](#flow), [status](#status), [rx and tx](#rx-and-tx), [rates](#rates)
 - [Powerlines](#powerlines)
@@ -24,7 +24,7 @@ Complete, ready-to-copy setups are in [Examples](examples.md).
 
 A map has three lists:
 
-- `items`: racks, devices, endpoints, and what is shown on them (badges, chips, LEDs, labels, groups, ports, disks, fans)
+- `items`: racks, devices, endpoints, and what is shown on them (badges, chips, LEDs, labels, groups, drawers, ports, disks, fans)
 - `datalines`: network cables
 - `powerlines`: power cables
 
@@ -87,11 +87,12 @@ Any other key is rejected with `unknown property`, except the ones the dashboard
 | `type` | Is placed with | Size | Can contain (`items`) | Can be inside |
 | --- | --- | --- | --- | --- |
 | [`rack`](#rack) | `at` | from `units` | rackdevice, fanpanel, and everything a device can contain | the map |
-| [`rackdevice`](#rackdevice) | `u`, `units` | rack width | badge, chip, led, label, group, ports, pool, disks, fan | a rack |
-| [`device`](#device) | `at` | `size` | badge, chip, led, label, group, ports, pool, disks, fan | the map, a rack |
+| [`rackdevice`](#rackdevice) | `u`, `units` | rack width | badge, chip, led, label, group, drawer, ports, pool, disks, fan | a rack |
+| [`device`](#device) | `at` | `size` | badge, chip, led, label, group, drawer, ports, pool, disks, fan | the map, a rack |
 | [`endpoint`](#endpoint) | `at` | 32 × 32 | chip, label | the map |
-| [`badge`](#badge), [`chip`](#chip), [`led`](#led), [`label`](#label) | `at` | own | – | the map, a rack, a device, a group (chip and label also an endpoint) |
+| [`badge`](#badge), [`chip`](#chip), [`led`](#led), [`label`](#label) | `at` | own | – | the map, a rack, a device, a group (chip and label also an endpoint, chip also a drawer) |
 | [`group`](#group) | `at` | – | badge, chip, led, label, fan | the map, a rack, a device |
+| [`drawer`](#drawer) | `at` | `size`, opens to fit its chips | chip | the map, a rack, a device |
 | [`ports`](#ports-and-port) | `at` | – | port | the map, a rack, a device |
 | [`pool`](#pool-hdd-ssd-bay) | `at` | `size` | hdd, ssd, bay | the map, a rack, a device |
 | [`hdd`, `ssd`, `bay`](#pool-hdd-ssd-bay) | `at` | 27 × 36 | – | the map, a rack, a device, a pool |
@@ -444,9 +445,39 @@ From left: running; stopped (red ring); running with an update (green ring); sto
 | `update_entity` | | A blinking **green** ring when this entity is `on`, `true`, `1` or a number above 0 – e.g. an `update.*` entity or a pending-updates count. While it is unavailable the tooltip says the update status is unknown |
 | `small_image` | | A small logo at the lower right, e.g. the app a database container belongs to. An image URL like `image` |
 | `small_entity` | | A small number at the lower right, e.g. pending OS updates. Hidden at 0, `99+` above 99, `?` while the entity has no data. Not together with `small_image` |
+| `cpu_entity` | | CPU use in % (0–100), drawn as the outer gauge ring inside the chip – see [Gauges](#gauges) |
+| `ram_entity` | | Memory use in % (0–100), drawn as the inner gauge ring inside the chip – see [Gauges](#gauges) |
 | `url` | | Opened in a new tab on click. Web links (`https://…`, `/lovelace/…`) and app links such as `obsidian://…` or `ssh://…` work. A link needs a scheme or a leading `/` (`grafana.example.com`, `nas:8080` or `nas.lan:5000` alone is rejected, `//host` too; `tel:`/`sms:` numbers work); `javascript:`, `data:`, `vbscript:`, `file:`, `blob:` and `about:` links, spaces, control characters and `\` are rejected |
 
 The screenshots in this documentation show a letter where your logo image would be – no logos are shipped with the card. Images under `config/www/` are available as `/local/…`; e.g. `config/www/ha-homelab-map/logos/grafana.svg` is `/local/ha-homelab-map/logos/grafana.svg`. With the **Animations** switch off, the rings stay lit (red wins over green).
+
+#### Gauges
+
+With `cpu_entity` and/or `ram_entity`, two thin rings inside the chip show how busy the container is, and the logo shrinks to make room.
+
+```yaml
+type: custom:ha-homelab-map
+items:
+  - type: device
+    id: server
+    at: [0, 0]
+    size: [160, 44]
+    items:
+      - {type: chip, id: idle, at: [10, 8], size: 28, image: /local/ha-homelab-map/logos/home-assistant.svg, status_entity: sensor.ha_state, cpu_entity: sensor.ha_cpu, ram_entity: sensor.ha_mem}
+      - {type: chip, id: busy, at: [48, 8], size: 28, image: /local/ha-homelab-map/logos/immich.svg, status_entity: sensor.immich_state, cpu_entity: sensor.immich_cpu, ram_entity: sensor.immich_mem}
+      - {type: chip, id: hot, at: [86, 8], size: 28, image: /local/ha-homelab-map/logos/postgres.svg, status_entity: sensor.pg_state, cpu_entity: sensor.pg_cpu, ram_entity: sensor.pg_mem}
+      - {type: chip, id: cpu_only, at: [124, 8], size: 28, image: /local/ha-homelab-map/logos/redis.svg, status_entity: sensor.redis_state, cpu_entity: sensor.redis_cpu}
+```
+
+<img src="images/gauges.png" width="200" alt="gauges">
+
+From left: idle; CPU above 70 % (orange); memory above 90 % (red); CPU only.
+
+- The outer ring is CPU (cyan), the inner ring memory (violet). Each fills clockwise from the top, from 0 to 100 %.
+- A ring turns **orange** from 70 % and **red** from 90 %.
+- A ring is hidden at 0 and while its entity has no number. Both values are in the chip's tooltip.
+- The rings are inside the chip, so the red and green status rings around it work as usual.
+- Use sensors that report % of the container's limit, e.g. the CPU and memory-percentage sensors of a Docker monitoring integration.
 
 ### `led`
 
@@ -563,6 +594,89 @@ Clicking the count hides the group; the count turns bold while the group is hidd
 | `items` | Badges, chips, LEDs, labels and fans |
 
 Groups start visible. Each browser remembers which groups it has hidden.
+
+### `drawer`
+
+A round button that rolls out into a row or grid of chips – e.g. all containers of a server, kept out of the way until you need them. Click the icon to roll it out, and again to roll it in.
+
+```yaml
+type: custom:ha-homelab-map
+items:
+  - type: drawer
+    id: big
+    at: [0, 0]
+    size: 36
+    chip_size: 28
+    icon: "mdi:docker"
+    items:
+      - {type: chip, id: big_1, image: /local/ha-homelab-map/logos/home-assistant.svg, status_entity: sensor.big_1_state, update_entity: binary_sensor.big_1_update}
+      - {type: chip, id: big_2, image: /local/ha-homelab-map/logos/grafana.svg, status_entity: sensor.big_2_state, update_entity: binary_sensor.big_2_update}
+      - {type: chip, id: big_3, image: /local/ha-homelab-map/logos/mosquitto.svg, status_entity: sensor.big_3_state, update_entity: binary_sensor.big_3_update}
+      - {type: chip, id: big_4, image: /local/ha-homelab-map/logos/postgres.svg, status_entity: sensor.big_4_state, update_entity: binary_sensor.big_4_update}
+      - {type: chip, id: big_5, image: /local/ha-homelab-map/logos/redis.svg, status_entity: sensor.big_5_state, update_entity: binary_sensor.big_5_update}
+      - {type: chip, id: big_6, image: /local/ha-homelab-map/logos/nginx.svg, status_entity: sensor.big_6_state, update_entity: binary_sensor.big_6_update}
+```
+
+<img src="images/drawer_big.png" width="272" alt="drawer_big">
+
+The drawer places and sizes its chips itself, so the chips have no `at` and no `size`.
+
+With `grid`, the chips fill rows from left to right, and the drawer opens to a rectangle with rounded corners. Here 14 chips in `grid: [2, 8]` with `chip_size: 15`, inside a device:
+
+```yaml
+type: custom:ha-homelab-map
+items:
+  - type: device
+    id: server
+    at: [0, 0]
+    size: [190, 70]
+    items:
+      - {type: chip, id: server_logo, at: [5, 3], size: 16, image: /local/ha-homelab-map/logos/debian.svg}
+      - {type: label, id: server_name, at: [26, 6], text: Server, size: 12, bold: true}
+      - type: drawer
+        id: small
+        at: [10, 24]
+        size: 16
+        grid: [2, 8]
+        chip_size: 15
+        icon: "mdi:docker"
+        items:
+          - {type: chip, id: small_1, image: /local/ha-homelab-map/logos/home-assistant.svg, status_entity: sensor.small_1_state, update_entity: binary_sensor.small_1_update}
+          - {type: chip, id: small_2, image: /local/ha-homelab-map/logos/grafana.svg, status_entity: sensor.small_2_state, update_entity: binary_sensor.small_2_update}
+          - {type: chip, id: small_3, image: /local/ha-homelab-map/logos/mosquitto.svg, status_entity: sensor.small_3_state, update_entity: binary_sensor.small_3_update}
+          - {type: chip, id: small_4, image: /local/ha-homelab-map/logos/postgres.svg, status_entity: sensor.small_4_state, update_entity: binary_sensor.small_4_update}
+          - {type: chip, id: small_5, image: /local/ha-homelab-map/logos/redis.svg, status_entity: sensor.small_5_state, update_entity: binary_sensor.small_5_update}
+          - {type: chip, id: small_6, image: /local/ha-homelab-map/logos/nginx.svg, status_entity: sensor.small_6_state, update_entity: binary_sensor.small_6_update}
+          - {type: chip, id: small_7, image: /local/ha-homelab-map/logos/immich.svg, status_entity: sensor.small_7_state, update_entity: binary_sensor.small_7_update}
+          - {type: chip, id: small_8, image: /local/ha-homelab-map/logos/traefik.svg, status_entity: sensor.small_8_state, update_entity: binary_sensor.small_8_update}
+          - {type: chip, id: small_9, image: /local/ha-homelab-map/logos/portainer.svg, status_entity: sensor.small_9_state, update_entity: binary_sensor.small_9_update}
+          - {type: chip, id: small_10, image: /local/ha-homelab-map/logos/influxdb.svg, status_entity: sensor.small_10_state, update_entity: binary_sensor.small_10_update}
+          - {type: chip, id: small_11, image: /local/ha-homelab-map/logos/esphome.svg, status_entity: sensor.small_11_state, update_entity: binary_sensor.small_11_update}
+          - {type: chip, id: small_12, image: /local/ha-homelab-map/logos/node-red.svg, status_entity: sensor.small_12_state, update_entity: binary_sensor.small_12_update}
+          - {type: chip, id: small_13, image: /local/ha-homelab-map/logos/paperless.svg, status_entity: sensor.small_13_state, update_entity: binary_sensor.small_13_update}
+          - {type: chip, id: small_14, image: /local/ha-homelab-map/logos/cloudflared.svg, status_entity: sensor.small_14_state, update_entity: binary_sensor.small_14_update}
+```
+
+<img src="images/drawer_small.png" width="230" alt="drawer_small">
+
+Closed, the drawer is a circle with its icon. The small number at the lower right counts its chips with an update, and a blinking **red** ring around the circle means at least one hidden chip is down. Once open, each chip shows its own rings:
+
+<img src="images/drawer_closed.png" width="290" alt="drawer_closed">
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `at` | **required** | Top-left corner of the closed circle; the open drawer grows right and down from it |
+| `size` | `32` | Diameter of the closed circle in px |
+| `icon` | **required** | An MDI icon such as `mdi:docker` |
+| `icon_color` | card `icon_color` | Colour of the icon – see [Icon colour](#icon_color) |
+| `grid` | one row | `[rows, columns]`, e.g. `[2, 14]`. The chips fill the first row from left to right, then the next. They must fit: at most rows × columns chips |
+| `chip_size` | `16` | Diameter of every chip in px |
+| `items` | **required** | Chips only, without `at` and `size` |
+
+- Chips sit 4 px apart and start 4 px right of the circle. The open drawer is `size + 4 + columns × chip_size + (columns − 1) × 4 + padding` wide, and as tall as the chips (2 px padding) or `size`, whichever is more.
+- The map always reserves the open size, so opening a drawer never moves anything else – leave that room free.
+- Drawers start closed. Each browser remembers which drawers it has opened.
+- The drawer rolls out and in over 0.35 s; with the **Animations** switch off or reduced motion, it opens at once.
 
 ### `ports` and `port`
 
@@ -1216,6 +1330,7 @@ The card editor opens in a visual mode that writes the same YAML: drag items, re
 
 - Every change is checked with the card's validation first; a change that would make the configuration invalid is not applied, and the message below the map says why.
 - Rack devices and fan panels snap to half units and move with the **Up** and **Down** keys only.
+- Chips in a drawer can't be dragged: the drawer places them. Move the drawer, or change its `grid` and `chip_size`.
 - Hover the map to read the coordinates under the cursor in its bottom-right corner, like the [debug](#debug) overlay.
 - Saving from the visual editor rewrites the YAML, so comments and custom formatting are not kept.
 
