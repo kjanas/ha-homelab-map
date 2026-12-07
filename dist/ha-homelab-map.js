@@ -1,5 +1,5 @@
 const CARD_TYPE = "ha-homelab-map";
-const VERSION = "1.4.6";
+const VERSION = "1.4.7";
 
 const RACK = Object.freeze({ unit: 32, width: Math.round((32 * 482.6) / 44.45), cap: 10, inset: 21 });
 const RACK_SIDES = ["left", "right"];
@@ -101,6 +101,7 @@ const PORT = Object.freeze({
 const SPEED_UNITS = { "": 1, k: 1e3, m: 1e6, g: 1e9 };
 const DATALINE_KEYS = [...LINE_KEYS, "vlans", "status", "rx", "tx", "rates_at", "rates_placement", "rates_size"];
 const RATES = Object.freeze({ size: 8, gap: 3, lineGap: 1.15, placements: ["middle", "above", "below"] });
+const TOGGLE_OPTIONS = ["vlan_toggle", "power_toggle", "animation_toggle", "gauge_toggle", "debug_toggle"];
 const CARD_KEYS = [
   "type",
   "line_radius",
@@ -111,11 +112,7 @@ const CARD_KEYS = [
   "scale",
   "fit_viewport",
   "debug",
-  "vlan_toggle",
-  "power_toggle",
-  "animation_toggle",
-  "gauge_toggle",
-  "debug_toggle",
+  ...TOGGLE_OPTIONS,
   "toggles_at",
   "items",
   "datalines",
@@ -996,9 +993,7 @@ const checkChip = (item, path) => {
   if (item.icon !== undefined && !isMdi(item.icon)) fail(`${path}.icon`, "expected an mdi icon such as mdi:docker");
   if (item.small_image !== undefined && !isImageUrl(item.small_image)) fail(`${path}.small_image`, "expected an image URL starting with / or http(s)://");
   if (item.small_image !== undefined && item.small_entity !== undefined) fail(path, "a chip can have 'small_image' or 'small_entity', not both");
-  checkEntity(item.cpu_entity, `${path}.cpu_entity`);
-  checkEntity(item.ram_entity, `${path}.ram_entity`);
-  for (const key of ["small_entity", "status_entity", "update_entity"]) checkEntity(item[key], `${path}.${key}`);
+  for (const key of ["small_entity", "status_entity", "update_entity", "cpu_entity", "ram_entity"]) checkEntity(item[key], `${path}.${key}`);
   if (item.url !== undefined && !isLink(item.url)) {
     fail(
       `${path}.url`,
@@ -1164,7 +1159,7 @@ const validateConfig = (config) => {
   const vlans = config.vlans || {};
   if (typeof vlans !== "object" || Array.isArray(vlans)) fail("vlans", "expected a map of name: colour");
   for (const [name, color] of Object.entries(vlans)) if (!isCssColor(color)) fail(`vlans.${name}`, 'expected a colour such as "#6c9cda"');
-  for (const key of ["fit_viewport", "debug", "vlan_toggle", "power_toggle", "animation_toggle", "gauge_toggle", "debug_toggle"]) {
+  for (const key of ["fit_viewport", "debug", ...TOGGLE_OPTIONS]) {
     if (config[key] !== undefined && typeof config[key] !== "boolean") fail(key, "expected true or false");
   }
   if (config.background !== undefined && !BACKGROUNDS.includes(config.background) && !isColor(config.background) && !isImageUrl(config.background)) {
@@ -1172,9 +1167,7 @@ const validateConfig = (config) => {
   }
   if (config.toggles_at !== undefined) {
     if (!isPair(config.toggles_at)) fail("toggles_at", "expected [x, y]");
-    if (!["vlan_toggle", "power_toggle", "animation_toggle", "gauge_toggle", "debug_toggle"].some((key) => config[key])) {
-      fail("toggles_at", "has no effect without a switch");
-    }
+    if (!TOGGLE_OPTIONS.some((key) => config[key])) fail("toggles_at", "has no effect without a switch");
   }
   if (config.font !== undefined && !(typeof config.font === "string" && /^[\w .-]+$/.test(config.font.trim()) && config.font.trim())) {
     fail("font", "expected a font family name such as JetBrains Mono");
@@ -1246,6 +1239,7 @@ class HaHomelabMap extends HTMLElement {
     LINE_KEYS,
     DATALINE_KEYS,
     CARD_KEYS,
+    TOGGLE_OPTIONS,
     DEVICE_TYPES,
     EDGES,
     RACK,
@@ -2743,7 +2737,7 @@ class HaHomelabMap extends HTMLElement {
 
   #isHidden(item) {
     if (item.drawerHidden) return true;
-    return Boolean(item.group) && this.#hiddenGroups.has(item.group);
+    return Boolean(item.group) && !item.drawer && this.#hiddenGroups.has(item.group);
   }
 
   #drawDrawer(parent, drawer) {
@@ -2765,7 +2759,7 @@ class HaHomelabMap extends HTMLElement {
 
   #setDrawer(drawer, progress) {
     drawer.progress = progress;
-    const lerp = (a, b) => Math.round((a + (b - a) * progress) * 100) / 100;
+    const lerp = (a, b) => round2(a + (b - a) * progress);
     const width = lerp(drawer.w, drawer.full);
     const height = lerp(drawer.h, drawer.fullH);
     const rx = lerp(drawer.h / 2, drawer.radius);

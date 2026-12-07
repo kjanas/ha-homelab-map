@@ -1514,6 +1514,8 @@ try {
     for (let i = 0; i < 3; i++) for (const f of frames.splice(0)) f(1000);
     const back = `${frame().attrs.width} ${stored}`;
     click();
+    const old = frame();
+    const before = old.attrs.width;
     pc.setConfig({ ...cfg });
     pc.hass = { states: {} };
     let thrown = "";
@@ -1524,9 +1526,23 @@ try {
     }
     check(
       "drawer: reverses mid-way, a rebuild during the roll-out stops the old animation",
-      `${half > 32 && half < 98} | ${back} | ${frame().attrs.width} ${thrown || "ok"}`,
-      "true | 32 [] | 98 ok",
+      `${half > 32 && half < 98} | ${back} | old ${old.attrs.width === before} new ${frame().attrs.width} ${thrown || "ok"}`,
+      "true | 32 [] | old true new 98 ok",
     );
+    const dc = new CardClass();
+    stored = "[]";
+    dc.setConfig(cfg);
+    dc.hass = { states: {} };
+    for (const f of frames.splice(0)) f(0);
+    const dframe = () => dc.shadowRoot.querySelectorAll("rect").find((r) => r.parentNode && /\bdrawer\b/.test(r.parentNode.attrs.class || ""));
+    const dbutton = dc.shadowRoot.querySelectorAll("g").find((g) => g.dataset && g.dataset.drawer === "dr");
+    dc.shadowRoot.querySelectorAll("ha-card")[0].dispatch("click", { target: { closest: () => dbutton }, stopPropagation() {}, preventDefault() {} });
+    for (const f of frames.splice(0)) f(175);
+    const mid = Number(dframe().attrs.width);
+    dc.disconnectedCallback();
+    const snapped = dframe().attrs.width;
+    for (let i = 0; i < 3; i++) for (const f of frames.splice(0)) f(1000);
+    check("drawer: removing the card mid-way snaps the drawer open", `${mid > 32 && mid < 98} ${snapped} ${dframe().attrs.width}`, "true 98 98");
   } finally {
     delete window.localStorage;
   }
@@ -1551,6 +1567,56 @@ try {
       `${off} | ${look()}`,
       "true none | false matrix(0.6857142857142857 0 0 0.6857142857142857 4.4 4.4)",
     );
+  } finally {
+    delete window.localStorage;
+  }
+}
+{
+  const writes = {};
+  window.localStorage = { getItem: (k) => writes[k] ?? null, setItem: (k, v) => (writes[k] = v) };
+  try {
+    const gc = new CardClass();
+    gc.setConfig({ gauge_toggle: true, items: [{ type: "chip", id: "c", at: [0, 0], size: 28, icon: "mdi:server", cpu_entity: "sensor.cpu" }] });
+    gc.hass = { states: S({ "sensor.cpu": "50" }) };
+    const stage = gc.shadowRoot.querySelectorAll("div").find((el) => el.classList.contains("stage"));
+    const logo = gc.shadowRoot.querySelectorAll("g").find((g) => g.parentNode && /\bchip\b/.test(g.parentNode.attrs.class || "") && !g.attrs.class);
+    const label = gc.shadowRoot.querySelectorAll("label").find((l) => l.textContent === "Gauges");
+    const input = label.querySelectorAll("input")[0];
+    const state = () => `${stage.classList.contains("no-gauges")} ${logo.attrs.transform ? "shrunk" : "full"}`;
+    const on = state();
+    input.checked = false;
+    input.dispatch("change");
+    const off = `${state()} ${writes["ha-homelab-map:gauges"]}`;
+    input.checked = true;
+    input.dispatch("change");
+    check(
+      "gauges switch: flipping it at runtime hides and shows the rings and is remembered",
+      `${on} | ${off} | ${state()}`,
+      "false shrunk | true full 0 | false shrunk",
+    );
+  } finally {
+    delete window.localStorage;
+  }
+}
+expect("gauge_toggle not boolean", { items: [], gauge_toggle: "yes" }, "gauge_toggle: expected true or false");
+{
+  let error = "";
+  try {
+    validateConfig({ gauge_toggle: true, toggles_at: [10, 10], items: [] });
+  } catch (e) {
+    error = e.message;
+  }
+  check("toggles_at works with only the gauges switch", error, "");
+}
+{
+  const keys = { "ha-homelab-map:animate": "0", "ha-homelab-map:hidden-groups": '["dr"]', "ha-homelab-map:open-drawers": '["dr"]' };
+  window.localStorage = { getItem: (k) => keys[k] ?? null, setItem: () => {} };
+  try {
+    const hc = new CardClass();
+    hc.setConfig({ animation_toggle: true, items: [DR([{ ...DC("c1"), status_entity: "sensor.c1" }], { size: 32 })] });
+    arcs.length = 0;
+    hc.hass = { states: S({ "sensor.c1": "exited" }) };
+    check("a stored hidden group with the drawer's id does not hide its chips' rings", arcs.includes("50,16,15"), true);
   } finally {
     delete window.localStorage;
   }

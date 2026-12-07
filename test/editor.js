@@ -337,4 +337,31 @@ check(ED.changedField({ a: [1, 2] }, { a: [1, 2] }) === null, "changedField comp
   );
 }
 
+// drawer chips in the editor: resize, drag and nudge
+{
+  const cfg = {
+    items: [
+      { type: "drawer", id: "dr", at: [0, 0], icon: "mdi:docker", items: [{ type: "chip", id: "c1", icon: "mdi:docker" }] },
+      { type: "group", id: "g", at: [0, 0], items: [{ type: "chip", id: "gc", at: [0, 0], icon: "mdi:docker" }] },
+    ],
+  };
+  const item = (id) => ED.findItem(cfg, id).item;
+  check(!ED.canResize(cfg, item("c1")) && ED.canResize(cfg, item("gc")), "drawer chips get no resize handle, other chips do");
+  check(ED.dragMode(cfg, item("c1")) === "placed" && ED.dragMode(cfg, item("gc")) === "move", "dragging a drawer chip only explains, other chips move");
+  const nudged = ED.nudgeItem(cfg, "c1", 1, 0);
+  check(nudged.error === ED.PLACED && item("c1").at === undefined, "arrow keys on a drawer chip explain why it does not move");
+  check(ED.nudgeItem(cfg, "gc", 1, 0) === true && JSON.stringify(item("gc").at) === "[1,0]", "arrow keys still move other chips");
+}
+{
+  const attr = { entity: "sensor.c", attribute: "memory_percentage" };
+  const cfg = { items: [{ type: "chip", id: "c", at: [0, 0], icon: "mdi:docker", ram_entity: attr }] };
+  ED.formToItem(cfg, "c", clone(ED.itemToForm(cfg.items[0])));
+  check(same(cfg.items[0].ram_entity, attr), "ram_entity from an attribute survives the form");
+  check(!!selectorOf(ED.itemSchema("chip", cfg, cfg.items[0]), "ram_entity").object, "ram_entity from an attribute is edited as an object");
+}
+{
+  const labelOf = (type) => ED.itemSchema(type, { items: [] }).find((f) => f.name === "icon")?.label ?? ED.LABELS.icon;
+  check(/or none/.test(labelOf("badge")) && !/none/.test(labelOf("chip")) && !/none/.test(labelOf("drawer")), "only the badge icon field offers none");
+}
+
 print(failed ? `FAILED ${failed}` : "ALL PASSED");

@@ -1,6 +1,6 @@
 const CARD_TYPE = "ha-homelab-map";
 const EDITOR_TYPE = `${CARD_TYPE}-editor`;
-const VERSION = "1.4.6";
+const VERSION = "1.4.7";
 const SVG_NS = "http://www.w3.org/2000/svg";
 const HISTORY = 100;
 const SNAPS = [1, 5, 10];
@@ -15,8 +15,7 @@ const PAIR_SIZE = ["device", "pool", "hdd", "ssd", "bay", "led"];
 const SQUARE_SIZE = ["chip", "fan"];
 const UNIT_TYPES = ["rackdevice", "fanpanel"];
 const RESIZABLE = [...PAIR_SIZE, ...SQUARE_SIZE, "rack", ...UNIT_TYPES];
-const TOGGLES = ["vlan_toggle", "power_toggle", "animation_toggle", "gauge_toggle", "debug_toggle"];
-const CARD_BOOLS = ["fit_viewport", ...TOGGLES, "debug"];
+const cardBools = () => ["fit_viewport", ...kit().TOGGLE_OPTIONS, "debug"];
 const CARD_VALUES = ["line_radius", "scale", "font", "icon_color", "background", "vlans"];
 
 export const NEW_ITEM = {
@@ -79,7 +78,7 @@ export const LABELS = {
   u: "Top unit (U)",
   side: "Side",
   text: "Text",
-  icon: "Icon (mdi:… or none)",
+  icon: "Icon (mdi:…)",
   icon_color: "Icon colour",
   image: "Image URL (/local/…)",
   small_image: "Small image URL",
@@ -177,7 +176,20 @@ export const setPair = (obj, key, a, b) => {
 
 const inDrawer = (config, item) => Boolean(item?.id) && findItem(config, item.id)?.parent?.type === "drawer";
 
-const PLACED = "Chips in a drawer are placed by the drawer – change its grid or chip size.";
+export const PLACED = "Chips in a drawer are placed by the drawer – change its grid or chip size.";
+
+export const canResize = (config, item) => RESIZABLE.includes(item.type) && !inDrawer(config, item);
+
+export const dragMode = (config, item) => (inDrawer(config, item) ? "placed" : "move");
+
+export const nudgeItem = (config, id, x, y) => {
+  const item = findItem(config, id)?.item;
+  if (!item) return false;
+  if (inDrawer(config, item)) return { error: PLACED };
+  if (UNIT_TYPES.includes(item.type)) item.u = Math.max(1, item.u + Math.sign(y) * 0.5);
+  else item.at = [item.at[0] + x, item.at[1] + y];
+  return true;
+};
 
 const drawerFull = (drawer, extra = 1) => {
   if (drawer?.type !== "drawer" || !Array.isArray(drawer.grid)) return null;
@@ -419,6 +431,7 @@ export const itemSchema = (type, config, item = {}) => {
     else if (key === "vlan") fields.push({ name: "vlan", selector: select(["", ...vlans]) });
     else if (key === "toggle") fields.push({ name: "toggle", selector: select(["", ...groups]) });
     else if (key === "decimals" || key === "count") fields.push({ name: key, selector: num(1, 0) });
+    else if (key === "icon" && type === "badge") fields.push({ name: "icon", label: "Icon (mdi:… or none)", selector: { text: {} } });
     else if (BOOL_KEYS.includes(key)) fields.push({ name: key, selector: { boolean: {} } });
     else if (YAML_KEYS.includes(key)) fields.push({ name: key, selector: { object: {} } });
     else if (ENTITY_KEYS.includes(key)) fields.push({ name: key, selector: entitySelector(item[key]) });
@@ -461,7 +474,7 @@ export const cardSchema = () => [
   { name: "icon_color", selector: { text: {} } },
   { name: "background", selector: { text: {} } },
   { name: "vlans", selector: { object: {} } },
-  { type: "grid", name: "", schema: CARD_BOOLS.map((name) => ({ name, selector: { boolean: {} } })) },
+  { type: "grid", name: "", schema: cardBools().map((name) => ({ name, selector: { boolean: {} } })) },
   { type: "grid", name: "", schema: [{ name: "toggles_at_x", selector: num(1) }, { name: "toggles_at_y", selector: num(1) }] },
 ];
 
@@ -528,7 +541,7 @@ export const formToLine = (config, id, data) => {
 
 export const cardToForm = (config) => {
   const data = {};
-  for (const key of [...CARD_VALUES, ...CARD_BOOLS]) if (config[key] !== undefined) data[key] = config[key];
+  for (const key of [...CARD_VALUES, ...cardBools()]) if (config[key] !== undefined) data[key] = config[key];
   if (Array.isArray(config.toggles_at)) [data.toggles_at_x, data.toggles_at_y] = config.toggles_at;
   return data;
 };
@@ -536,7 +549,7 @@ export const cardToForm = (config) => {
 export const formToCard = (config, data) => {
   const before = config.vlans;
   for (const key of CARD_VALUES) setOrDelete(config, key, data[key]);
-  for (const key of CARD_BOOLS) setOrDelete(config, key, data[key] || undefined);
+  for (const key of cardBools()) setOrDelete(config, key, data[key] || undefined);
   if (!setPair(config, "toggles_at", data.toggles_at_x, data.toggles_at_y)) return halfPair("switches panel X and Y");
   renameVlans(config, before, config.vlans);
   return true;
@@ -978,7 +991,7 @@ export class HaHomelabMapEditor extends HTMLElement {
       const box = this.#boxes.get(target.id);
       if (!box) return;
       svgEl("rect", { class: `sel${this.#drag?.bad ? " bad" : ""}`, x: box.x - 2, y: box.y - 2, width: box.w + 4, height: box.h + 4, rx: 3 }, ovl);
-      if (RESIZABLE.includes(target.type) && !inDrawer(this.#config, target)) {
+      if (canResize(this.#config, target)) {
         svgEl(
           "rect",
           { class: "hdl rz", "data-h": "resize", x: box.x + box.w - HANDLE / 2, y: box.y + box.h - HANDLE / 2, width: HANDLE, height: HANDLE },
@@ -1025,7 +1038,7 @@ export class HaHomelabMapEditor extends HTMLElement {
         return;
       }
       this.#select({ kind: "item", id: item.id });
-      this.#drag = inDrawer(this.#config, item)
+      this.#drag = dragMode(this.#config, item) === "placed"
         ? { mode: "placed", id: item.id, start: p }
         : { mode: "move", id: item.id, start: p, at: clone(item.at), u: item.u };
     } else if (lhit) this.#select({ kind: "line", id: lhit.dataset.line });
@@ -1041,7 +1054,7 @@ export class HaHomelabMapEditor extends HTMLElement {
     const target = this.#selected();
     if (!target) return;
     const kind = handle.dataset.h;
-    if (kind === "resize" && inDrawer(this.#config, target)) return;
+    if (kind === "resize" && !canResize(this.#config, target)) return;
     if (kind === "resize") this.#drag = { mode: "resize", id: target.id, start: p, box: { ...this.#boxes.get(target.id) } };
     else if (kind === "pt") {
       const k = Number(handle.dataset.k);
@@ -1261,13 +1274,7 @@ export class HaHomelabMapEditor extends HTMLElement {
     ev.preventDefault();
     const [x, y] = arrows[ev.key].map((v) => v * (ev.shiftKey ? 10 : 1));
     const id = this.#sel.id;
-    this.#apply((draft) => {
-      const item = findItem(draft, id).item;
-      if (inDrawer(draft, item)) return { error: PLACED };
-      if (UNIT_TYPES.includes(item.type)) item.u = Math.max(1, item.u + Math.sign(y) * 0.5);
-      else item.at = [item.at[0] + x, item.at[1] + y];
-      return true;
-    });
+    this.#apply((draft) => nudgeItem(draft, id, x, y));
   }
 
   #add(type, parentId) {
@@ -1406,7 +1413,7 @@ export class HaHomelabMapEditor extends HTMLElement {
     form.hass = this.#hass;
     form.schema = spec.schema;
     form.data = spec.read();
-    form.computeLabel = (field) => LABELS[field.name] ?? field.name.replace(/_/g, " ");
+    form.computeLabel = (field) => field.label ?? LABELS[field.name] ?? field.name.replace(/_/g, " ");
     form.addEventListener("value-changed", (ev) => {
       ev.stopPropagation();
       const data = ev.detail.value || {};
