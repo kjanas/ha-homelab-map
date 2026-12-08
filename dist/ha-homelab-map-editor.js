@@ -147,6 +147,10 @@ const round = (value, step) => Math.round(value / step) * step;
 const half = (value) => Math.round(value * 2) / 2;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+export const FORMS_MISSING = "Form controls unavailable – use Show code editor";
+let formWarned = false;
+const FORM_ELEMENTS = ["ha-form", "ha-entity-picker"];
+const FORMS_WAIT = 3000;
 const kit = () => customElements.get(CARD_TYPE)?.editorKit;
 const isBlank = (value) => value === undefined || value === null || value === "";
 const isRef = (value) => !!value && typeof value === "object" && !Array.isArray(value);
@@ -667,6 +671,7 @@ export class HaHomelabMapEditor extends HTMLElement {
   #formEditing = false;
   #frame = 0;
   #resizer = null;
+  #formsMissing = false;
   #onKey = (ev) => this.#key(ev);
   #onFsChange = () => {
     if (this.#fsApi && !document.fullscreenElement && this.#fs) this.#fullscreen(false);
@@ -697,6 +702,10 @@ export class HaHomelabMapEditor extends HTMLElement {
   connectedCallback() {
     window.addEventListener("keydown", this.#onKey);
     document.addEventListener("fullscreenchange", this.#onFsChange);
+    if (this.#built) {
+      this.#resizer?.observe(this.#stage);
+      this.#schedule();
+    }
     this.#ensureHaFormLoaded();
   }
 
@@ -704,16 +713,35 @@ export class HaHomelabMapEditor extends HTMLElement {
     if (this.#fs) this.#fullscreen(false);
     window.removeEventListener("keydown", this.#onKey);
     document.removeEventListener("fullscreenchange", this.#onFsChange);
+    cancelAnimationFrame(this.#frame);
+    this.#frame = 0;
+    if (this.#drag?.raf) cancelAnimationFrame(this.#drag.raf);
+    this.#drag = null;
+    this.#resizer?.disconnect();
   }
 
   async #ensureHaFormLoaded() {
-    if (customElements.get("ha-form") && customElements.get("ha-entity-picker")) return;
+    if (FORM_ELEMENTS.every((name) => customElements.get(name))) return;
+    let error = null;
     try {
       const helpers = await window.loadCardHelpers?.();
       const entitiesCard = await helpers?.createCardElement({ type: "entities", entities: [] });
       await entitiesCard?.constructor?.getConfigElement?.();
-    } catch {
-      return;
+    } catch (caught) {
+      error = caught;
+    }
+    if (!error) {
+      let timer = 0;
+      const ready = Promise.all(FORM_ELEMENTS.map((name) => customElements.whenDefined(name)));
+      await Promise.race([ready, new Promise((resolve) => (timer = setTimeout(resolve, FORMS_WAIT)))]);
+      clearTimeout(timer);
+      const missing = FORM_ELEMENTS.filter((name) => !customElements.get(name));
+      if (missing.length) error = new Error(`${missing.join(", ")} not defined`);
+    }
+    if (error) {
+      if (!formWarned) console.warn(`ha-homelab-map: form controls could not be loaded (${error?.message ?? error}) – use Show code editor`);
+      formWarned = true;
+      this.#formsMissing = true;
     }
     this.#formStale = true;
     if (this.#config) this.#renderPanel();
@@ -1389,7 +1417,14 @@ export class HaHomelabMapEditor extends HTMLElement {
       if (!spec) return;
       const h = document.createElement("h4");
       h.textContent = spec.title;
-      this.#formBox.append(h, this.#makeForm(spec));
+      this.#formBox.append(h);
+      if (this.#formsMissing) {
+        const note = document.createElement("div");
+        note.className = "error";
+        note.textContent = FORMS_MISSING;
+        this.#formBox.append(note);
+      }
+      this.#formBox.append(this.#makeForm(spec));
       if (spec.hint) this.#formBox.append(spec.hint);
       return;
     }

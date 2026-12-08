@@ -400,4 +400,86 @@ check(ED.changedField({ a: [1, 2] }, { a: [1, 2] }) === null, "changedField comp
   check(ok === true, "a switches panel position with the gauges switch is accepted");
 }
 
-print(failed ? `FAILED ${failed}` : "ALL PASSED");
+// lifecycle of the editor element, on stubbed DOM nodes
+{
+  const stub = () => {
+    const props = {};
+    const proxy = new Proxy(function () {}, {
+      get(_, key) {
+        if (key === Symbol.iterator) return function* () {};
+        if (key === Symbol.toPrimitive) return () => "";
+        if (key === "then") return undefined;
+        if (!(key in props)) props[key] = stub();
+        return props[key];
+      },
+      set(_, key, value) {
+        props[key] = value;
+        return true;
+      },
+      apply: () => stub(),
+    });
+    return proxy;
+  };
+  const saved = { raf: globalThis.requestAnimationFrame, caf: globalThis.cancelAnimationFrame, RO: globalThis.ResizeObserver, doc: document.createElement };
+  const frames = new Map();
+  let next = 0;
+  const log = [];
+  globalThis.requestAnimationFrame = (f) => (frames.set(++next, f), next);
+  globalThis.cancelAnimationFrame = (id) => frames.delete(id);
+  globalThis.ResizeObserver = class {
+    observe() {
+      log.push("observe");
+    }
+    disconnect() {
+      log.push("disconnect");
+    }
+  };
+  document.createElement = () => stub();
+  for (const target of [window, document]) Object.assign(target, { addEventListener() {}, removeEventListener() {} });
+  const ed = new ED.HaHomelabMapEditor();
+  ed.attachShadow = () => (ed.shadowRoot = stub());
+  ed.setConfig({ items: [{ type: "device", id: "nas", at: [0, 0], size: [40, 20] }] });
+  ed.connectedCallback();
+  const pending = frames.size;
+  ed.disconnectedCallback();
+  check(pending > 0 && frames.size === 0, "disconnecting the editor cancels its pending frames", `${pending} ${frames.size}`);
+  ed.connectedCallback();
+  ed.disconnectedCallback();
+  check(log.join(",") === "observe,observe,disconnect,observe,disconnect", "the editor's resize observer follows connect and disconnect", log.join(","));
+
+  globalThis.restoreDom = () => {
+    Object.assign(globalThis, { requestAnimationFrame: saved.raf, cancelAnimationFrame: saved.caf, ResizeObserver: saved.RO });
+    document.createElement = saved.doc;
+  };
+}
+
+globalThis.finished = (async () => {
+  const warnings = [];
+  const warn = console.warn;
+  console.warn = (message) => warnings.push(message);
+  const saved = { whenDefined: customElements.whenDefined, setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
+  Object.assign(customElements, { whenDefined: () => new Promise(() => {}) });
+  Object.assign(globalThis, { setTimeout: (f) => (f(), 1), clearTimeout() {} });
+  const quiet = new ED.HaHomelabMapEditor();
+  quiet.connectedCallback();
+  await drainMicrotasks();
+  check(
+    warnings.length === 1 && /ha-form, ha-entity-picker not defined/.test(warnings[0]),
+    "form controls that never get defined are reported",
+    warnings.join(" | "),
+  );
+  window.loadCardHelpers = () => Promise.reject(new Error("gone"));
+  const a = new ED.HaHomelabMapEditor();
+  const b = new ED.HaHomelabMapEditor();
+  a.connectedCallback();
+  b.connectedCallback();
+  await drainMicrotasks();
+  console.warn = warn;
+  delete window.loadCardHelpers;
+  Object.assign(customElements, { whenDefined: saved.whenDefined });
+  Object.assign(globalThis, { setTimeout: saved.setTimeout, clearTimeout: saved.clearTimeout });
+  for (const el of [quiet, a, b]) el.disconnectedCallback();
+  restoreDom();
+  check(warnings.length === 1, "a failed form load warns only once", warnings.join(" | "));
+  print(failed ? `FAILED ${failed}` : "ALL PASSED");
+})();
