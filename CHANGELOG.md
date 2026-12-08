@@ -1,12 +1,21 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
 
 ### Features
 
 - `drawer`: a round button that rolls out into a row or grid of chips on click, e.g. all containers of a server. `grid: [rows, columns]` and `chip_size` lay the chips out automatically (chips inside have no `at` or `size`); with two or more rows it opens to a rectangle with rounded corners. Closed, it shows how many of its chips have an update and blinks red while a hidden chip is down. Drawers start closed and each browser remembers which ones it opened. The map reserves the open size, so nothing moves when a drawer opens.
 - Chip gauges: `cpu_entity` and `ram_entity` (% values) draw two thin rings inside a chip – CPU outside, memory inside – orange from 70 % and red from 90 %, hidden at 0 or without data. Both values are in the chip's tooltip. `gauge_toggle: true` adds a **Gauges** switch that hides them.
 - Visual editor: drawers with `grid` and `chip_size` fields; chips in a drawer have no position or size fields and can't be dragged; chips of a closed drawer can't be clicked on the empty canvas beside it, and picking one in the list frames its drawer. A grid too small for its chips, and a switches panel position without any switch, are refused with a clear message.
+
+### Fixes
+
+- Visual editor: when Home Assistant's form controls can't be loaded, the side panel says "Form controls unavailable – use Show code editor" and the browser console gets one warning with the reason, instead of silently showing empty forms ([#9](https://github.com/kjanas/ha-homelab-map/issues/9)).
+- Visual editor: closing the dialog or switching to the code editor mid-drag cancels pending animation frames and stops the resize observer, so nothing changes the configuration after the editor is gone ([#10](https://github.com/kjanas/ha-homelab-map/issues/10)).
+
+### Development
+
+- `test/editor.js` runs the editor element on stubbed DOM nodes to check that disconnecting cancels its frames, that the resize observer follows connect and disconnect, and that a failed form load warns once.
 
 ## 1.4.0
 
