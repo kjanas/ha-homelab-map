@@ -1,0 +1,15 @@
+type: custom:ha-homelab-map
+font: JetBrains Mono
+vlans: {LAN: "#6c9cda", IoT: "#66b771", Guest: "#d6995c"}
+items:
+  - type: device
+    id: router
+    at: [0, 0]
+    size: [120, 40]
+    items:
+      - {type: led, id: vlan_lan, at: [12, 18], vlan: LAN, size: [24, 3], caption: LAN}
+      - {type: led, id: vlan_iot, at: [48, 18], vlan: IoT, size: [24, 3], caption: IoT}
+      - {type: led, id: vlan_guest, at: [84, 18], vlan: Guest, size: [24, 3], caption: Guest}
+      - {type: badge, id: clients_lan, at: [18, 23], entity: sensor.clients_lan, icon: none, size: 10, thresholds: [{entity: sensor.unknown_lan, above: 1, color: red, blink: true}]}
+      - {type: badge, id: clients_iot, at: [54, 23], entity: sensor.clients_iot, icon: none, size: 10, thresholds: [{entity: sensor.unknown_iot, above: 1, color: red, blink: true}]}
+      - {type: badge, id: clients_guest, at: [90, 23], entity: sensor.clients_guest, icon: none, size: 10, thresholds: [{entity: sensor.unknown_guest, above: 1, color: red, blink: true}]}

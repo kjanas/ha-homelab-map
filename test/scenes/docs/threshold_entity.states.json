@@ -1,0 +1,6 @@
+{"sensor.clients_lan": {"state": "11", "attributes": {}},
+ "sensor.clients_iot": {"state": "14", "attributes": {}},
+ "sensor.clients_guest": {"state": "12", "attributes": {}},
+ "sensor.unknown_lan": {"state": "0", "attributes": {}},
+ "sensor.unknown_iot": {"state": "1", "attributes": {}},
+ "sensor.unknown_guest": {"state": "0", "attributes": {}}}

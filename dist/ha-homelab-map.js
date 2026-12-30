@@ -1,5 +1,5 @@
 const CARD_TYPE = "ha-homelab-map";
-const VERSION = "1.5.0";
+const VERSION = "1.5.3";
 
 const RACK = Object.freeze({ unit: 32, width: Math.round((32 * 482.6) / 44.45), cap: 10, inset: 21 });
 const RACK_SIDES = ["left", "right"];
@@ -28,7 +28,7 @@ const UPDATE_STATES = ["on", "true", "1"];
 const CHIP = Object.freeze({ size: 16, inner: 0.7, blinkSeconds: 1.6, small: 0.26, count: 0.36, smallAt: 0.72 });
 const DRAWER = Object.freeze({ size: 32, icon: 0.56, ms: 350, gap: 4, pad: 2 });
 const GAUGE = Object.freeze({ cpu: 0.82, ram: 0.6, width: 0.075, inner: 0.48, warn: 70, crit: 90 });
-const BADGE = Object.freeze({ size: 8, padX: 2, padY: 2, iconScale: 1.25 });
+const BADGE = Object.freeze({ size: 8, padX: 2, padY: 2, iconScale: 1.25, blinkSeconds: 3 });
 const BADGE_MAX = Object.freeze({ "": 99, "%": 100, "°C": 99, V: 999, Mbps: 999, ms: 999, W: 9999 });
 const ITEM_KEYS = {
   rack: ["type", "id", "at", "units", "items"],
@@ -99,7 +99,7 @@ const PORT = Object.freeze({
   states: ["active", "warn", "inactive", "fault", "disabled"],
 });
 const SPEED_UNITS = { "": 1, k: 1e3, m: 1e6, g: 1e9 };
-const DATALINE_KEYS = [...LINE_KEYS, "vlans", "status", "rx", "tx", "rates_at", "rates_placement", "rates_size"];
+const DATALINE_KEYS = [...LINE_KEYS, "vlans", "status", "can_be_off", "rx", "tx", "rates_at", "rates_placement", "rates_size"];
 const RATES = Object.freeze({ size: 8, gap: 3, lineGap: 1.15, placements: ["middle", "above", "below"] });
 const TOGGLE_OPTIONS = ["vlan_toggle", "power_toggle", "animation_toggle", "gauge_toggle", "debug_toggle"];
 const CARD_KEYS = [
@@ -322,6 +322,7 @@ const STYLES = `
   .lnk { fill: none; stroke: color-mix(in srgb, var(--hhm-text-dim) 55%, var(--hhm-bg)); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: stroke .3s; }
   .lnk.power { stroke: color-mix(in srgb, #666666 90%, var(--hhm-bg)); }
   .lnk.down { stroke: color-mix(in srgb, var(--error-color, #db4437) 70%, var(--hhm-bg)); stroke-dasharray: 2 6; }
+  .lnk.off { stroke-dasharray: 2 6; }
   .lnk.bare { stroke: none; }
   .rates { fill: var(--hhm-text-dim); font-variant-numeric: tabular-nums; }
   .stage.no-gauges .chip-track, .stage.no-gauges .chip-gauge { display: none; }
@@ -492,6 +493,7 @@ const matchesKey = (key, word) => {
 };
 
 const noData = (state) => !state || ["unavailable", "unknown", ""].includes(String(state.state ?? "").trim().toLowerCase());
+const thresholdRefs = (dev) => (dev.thresholds ?? []).map((t) => t.entity);
 const thresholdColor = (hit) => (hit ? own(THRESHOLD_COLORS, hit.color) ?? hit.color : "");
 const NUMERIC = /^\s*[-+]?(\d+(\.\d*)?|\.\d+)(e[-+]?\d+)?\s*$/i;
 const parseNumber = (raw) => {
@@ -814,12 +816,14 @@ const validateStatus = (item, path) => {
   }
 };
 
-const validateThresholds = (list, path) => {
+const validateThresholds = (list, path, canBlink) => {
   if (!Array.isArray(list) || !list.length) fail(path, "expected a list such as [{above: 85, color: red}]");
   list.forEach((t, i) => {
     const at = `${path}[${i}]`;
     if (!t || typeof t !== "object" || Array.isArray(t)) fail(at, "expected {above: number, color: …} or {below: number, color: …}");
-    checkKeys(t, ["above", "below", "color"], at);
+    checkKeys(t, canBlink ? ["entity", "above", "below", "color", "blink"] : ["entity", "above", "below", "color"], at);
+    checkEntity(t.entity, `${at}.entity`);
+    if (t.blink !== undefined && typeof t.blink !== "boolean") fail(`${at}.blink`, "expected true or false");
     if ((t.above === undefined) === (t.below === undefined)) fail(at, "needs either 'above' or 'below'");
     const limit = t.above ?? t.below;
     if (!isNum(limit)) fail(`${at}.${t.above !== undefined ? "above" : "below"}`, "expected a number");
@@ -1081,7 +1085,7 @@ const validateItem = (item, path, parent, ctx) => {
     if (item.texture === undefined) fail(`${path}.texture_opacity`, "has no effect without 'texture'");
   }
   if (["badge", "pool", "hdd", "ssd", "fanpanel", "fan"].includes(item.type) && item.thresholds !== undefined) {
-    validateThresholds(item.thresholds, `${path}.thresholds`);
+    validateThresholds(item.thresholds, `${path}.thresholds`, item.type === "badge");
   }
   if (item.type === "badge" && item.toggle !== undefined) ctx.toggles.push({ path: `${path}.toggle`, id: item.toggle });
   if (item.type === "group") ctx.groups.add(item.id);
@@ -1135,6 +1139,10 @@ const validateLine = (line, path, kind, { devices, ports, ids }, vlans) => {
   if (isAttributeRef(line.status)) checkEntity(line.status, `${path}.status`);
   else if (line.status !== undefined && !["active", "inactive"].includes(line.status) && !isBinarySensor(line.status)) {
     fail(`${path}.status`, "expected active, inactive, a binary_sensor entity id (e.g. binary_sensor.router_ether1) or {entity, attribute}");
+  }
+  if (line.can_be_off !== undefined && typeof line.can_be_off !== "boolean") fail(`${path}.can_be_off`, "expected true or false");
+  if (line.can_be_off && !isStatusEntity(line.status) && !line.start_port && !line.end_port) {
+    fail(`${path}.can_be_off`, "has no effect here – add a 'status' entity or connect an end to a port");
   }
   for (const key of ["rx", "tx"]) checkEntity(line[key], `${path}.${key}`);
   if (line.flow === "dominant" && !(line.rx && line.tx)) fail(`${path}.flow`, "'dominant' needs both 'rx' and 'tx'");
@@ -1266,6 +1274,7 @@ class HaHomelabMap extends HTMLElement {
   #disks = [];
   #fans = [];
   #cabled = new Set();
+  #alwaysOn = new Set();
   #defs = null;
   #textures = new Set();
   #card;
@@ -1295,6 +1304,7 @@ class HaHomelabMap extends HTMLElement {
   #ports = [];
   #ledPaint = null;
   #blinkPhase = 0;
+  #badgePhase = 0;
   #ringPaint = null;
   #iconLoader;
   #debugOn = false;
@@ -1894,7 +1904,9 @@ class HaHomelabMap extends HTMLElement {
     for (const line of lines) if (line.kind === "data" && line.cfg.rates_at !== undefined) this.#drawRates(badgeLayer, line);
     for (const led of leds) led.el = this.#drawLed(badgeLayer, led);
     for (const label of labels) label.el = this.#drawLabel(badgeLayer, label);
-    this.#cabled = new Set(lines.flatMap(({ cfg }) => [cfg.start_port, cfg.end_port]).filter(Boolean));
+    const portEnds = (list) => new Set(list.flatMap(({ cfg }) => [cfg.start_port, cfg.end_port]).filter(Boolean));
+    this.#cabled = portEnds(lines);
+    this.#alwaysOn = portEnds(lines.filter(({ cfg }) => !cfg.can_be_off));
     for (const port of ports) port.el = this.#drawPort(badgeLayer, port, portParent.get(port.dev.id));
     for (const chip of chips) chip.el = this.#drawChip(badgeLayer, chip);
     for (const badge of badges) badge.el = this.#drawBadge(badgeLayer, badge);
@@ -1939,7 +1951,7 @@ class HaHomelabMap extends HTMLElement {
 
   #updaters() {
     return [
-      ...this.#badges.map((badge) => [[badge.dev.entity], job(badge.dev.id, () => this.#updateBadge(badge))]),
+      ...this.#badges.map((badge) => [[badge.dev.entity, ...thresholdRefs(badge.dev)], job(badge.dev.id, () => this.#updateBadge(badge))]),
       ...this.#chips.map((
         chip,
       ) => [
@@ -1951,9 +1963,13 @@ class HaHomelabMap extends HTMLElement {
       ...this.#rates.map((rate) => [[rate.cfg.rx, rate.cfg.tx], job(`${rate.cfg.id} rates`, () => this.#updateRates(rate))]),
       ...this.#ports.map((port) => [[port.dev.entity], job(port.dev.id, () => this.#updatePort(port))]),
       ...this.#frames.map((frame) => [[frame.dev.status_entity], job(frame.dev.id, () => this.#updateFrame(frame))]),
-      ...this.#pools.map((pool) => [[pool.dev.usage_entity, pool.dev.status_entity], job(pool.dev.id, () => this.#updatePool(pool))]),
-      ...this.#disks.map((disk) => [[disk.dev.temperature, disk.dev.status_entity], job(disk.dev.id, () => this.#updateDisk(disk))]),
-      ...this.#fans.map((fan) => [[fan.dev.entity], job(fan.dev.id, () => this.#updateFan(fan))]),
+      ...this.#pools.map((
+        pool,
+      ) => [[pool.dev.usage_entity, pool.dev.status_entity, ...thresholdRefs(pool.dev)], job(pool.dev.id, () => this.#updatePool(pool))]),
+      ...this.#disks.map((
+        disk,
+      ) => [[disk.dev.temperature, disk.dev.status_entity, ...thresholdRefs(disk.dev)], job(disk.dev.id, () => this.#updateDisk(disk))]),
+      ...this.#fans.map((fan) => [[fan.dev.entity, ...thresholdRefs(fan.dev)], job(fan.dev.id, () => this.#updateFan(fan))]),
       ...this.#lines.map((line) => [
         [line.cfg.rx, line.cfg.tx, isStatusEntity(line.cfg.status) ? line.cfg.status : null],
         job(line.cfg.id, () => this.#updateLine(line)),
@@ -2115,7 +2131,9 @@ class HaHomelabMap extends HTMLElement {
     this.#drawIcon(g, group.icon ?? PORT.icon, x, y, w);
     const inset = w * 0.12;
     svgEl("line", { class: "port-x", x1: x + inset, y1: y + inset, x2: x + w - inset, y2: y + w - inset, "stroke-width": Math.max(1, w * 0.1) }, g);
-    this.#ports.push({ dev, g, title, states: group.states, cabled: this.#cabled.has(dev.id), expected: parseSpeed(dev.speed ?? group.speed ?? PORT.speed) });
+    const cabled = this.#cabled.has(dev.id);
+    const canBeOff = cabled && !this.#alwaysOn.has(dev.id);
+    this.#ports.push({ dev, g, title, states: group.states, cabled, canBeOff, expected: parseSpeed(dev.speed ?? group.speed ?? PORT.speed) });
     return g;
   }
 
@@ -2320,10 +2338,11 @@ class HaHomelabMap extends HTMLElement {
 
   #portStatus(port) {
     if (port.dev.state !== undefined) return [port.dev.state, port.dev.state];
-    const noLink = port.cabled ? "fault" : "inactive";
-    if (port.dev.entity === undefined) return [noLink, "no entity"];
+    const unknown = port.cabled ? "fault" : "inactive";
+    if (port.dev.entity === undefined) return [unknown, "no entity"];
     const state = this.#state(port.dev.entity);
-    if (noData(state)) return [noLink, state ? state.state : "missing"];
+    if (noData(state)) return [unknown, state ? state.state : "missing"];
+    const noLink = port.canBeOff ? "inactive" : unknown;
     const raw = String(state.state);
     const mapped = port.states && Object.entries(port.states).find(([key]) => matchesKey(key, raw.toLowerCase()));
     if (mapped) return [mapped[1], raw];
@@ -2396,7 +2415,7 @@ class HaHomelabMap extends HTMLElement {
     return ICON_PATHS.get(name);
   }
 
-  #drawBadge(parent, { dev, x, y }) {
+  #drawBadge(parent, { dev, x, y, group }) {
     const size = dev.size ?? BADGE.size;
     const iconSize = HIDDEN(dev.icon) ? 0 : Math.round(size * BADGE.iconScale);
     const pad = dev.show_border ? [BADGE.padX, BADGE.padY] : [0, 0];
@@ -2406,7 +2425,8 @@ class HaHomelabMap extends HTMLElement {
     if (dev.toggle) makeClickable(g, "toggle", dev.toggle);
     else makeClickable(g, "entity", entityOf(dev.entity));
     const title = svgEl("title", {}, g);
-    const frame = dev.show_border ? svgEl("rect", { class: "bframe", x, y, height: lineH + 2 * pad[1], rx: BOX_RADIUS }, g) : null;
+    const height = lineH + 2 * pad[1];
+    const frame = dev.show_border ? svgEl("rect", { class: "bframe", x, y, height, rx: BOX_RADIUS }, g) : null;
     const content = svgEl("g", {}, g);
     const icon = iconSize ? this.#drawIcon(content, dev.icon, x + pad[0], y + pad[1] + (lineH - iconSize) / 2, iconSize) : null;
     const textX = x + pad[0] + iconSize;
@@ -2414,7 +2434,7 @@ class HaHomelabMap extends HTMLElement {
     text.style.fontSize = `${size}px`;
     const probe = svgEl("text", { class: "btext", x: textX, y: 0, visibility: "hidden", "aria-hidden": "true" }, g);
     probe.style.fontSize = `${size}px`;
-    this.#badges.push({ dev, x, content, icon, text, probe, title, frame, pad, textX, size, measured: 0 });
+    this.#badges.push({ dev, group, x, y, width: 0, height, content, icon, text, probe, title, frame, pad, textX, size, measured: 0 });
     return g;
   }
 
@@ -2614,11 +2634,12 @@ class HaHomelabMap extends HTMLElement {
   }
 
   #threshold(dev, state) {
-    if (!dev.thresholds || noData(state)) return null;
-    const value = parseNumber(state.state);
-    if (!Number.isFinite(value)) return null;
     let hit = null;
-    for (const t of dev.thresholds) if (t.above !== undefined ? value >= t.above : value <= t.below) hit = t;
+    for (const t of dev.thresholds ?? []) {
+      const source = t.entity === undefined ? state : this.#state(t.entity);
+      const value = noData(source) ? NaN : parseNumber(source.state);
+      if (t.above !== undefined ? value >= t.above : value <= t.below) hit = t;
+    }
     return hit;
   }
 
@@ -2631,7 +2652,10 @@ class HaHomelabMap extends HTMLElement {
     const hit = this.#threshold(badge.dev, state);
     const color = thresholdColor(hit);
     for (const node of [badge.text, badge.icon]) if (node && node.style.fill !== color) node.style.fill = color;
-    const reached = hit ? ` · ${hit.above !== undefined ? `above ${hit.above}` : `below ${hit.below}`}` : "";
+    badge.blink = Boolean(hit?.blink);
+    if (!badge.blink) this.#fadeBadge(badge, "");
+    const source = hit?.entity === undefined ? "" : `${this.#state(hit.entity)?.attributes?.friendly_name || refName(hit.entity)} `;
+    const reached = hit ? ` · ${source}${hit.above !== undefined ? `above ${hit.above}` : `below ${hit.below}`}` : "";
     const tip = `${name}: ${text}${reached}${badge.dev.toggle ? " · click to show/hide" : ""}`;
     if (badge.title.textContent !== tip) badge.title.textContent = tip;
     if (badge.probe.textContent !== template) {
@@ -2640,6 +2664,10 @@ class HaHomelabMap extends HTMLElement {
     }
     if (!changed && badge.measured > 0) return;
     this.#measure(() => [textLength(badge.text), template ? textLength(badge.probe) : 0], ([w, probeW]) => this.#placeBadge(badge, w, probeW));
+  }
+
+  #fadeBadge(badge, opacity) {
+    if ((badge.content.style.opacity || "") !== opacity) badge.content.style.opacity = opacity;
   }
 
   #placeBadge(badge, w, probeW) {
@@ -2651,7 +2679,11 @@ class HaHomelabMap extends HTMLElement {
       if (transform) badge.content.setAttribute("transform", transform);
       else badge.content.removeAttribute("transform");
     }
-    if (badge.frame) badge.frame.setAttribute("width", badge.textX - badge.x + width + badge.pad[0]);
+    const frameW = badge.textX - badge.x + width + badge.pad[0];
+    if (!badge.frame || badge.width === frameW) return;
+    badge.width = frameW;
+    badge.frame.setAttribute("width", frameW);
+    if (this.#painted && !this.#frame && !this.#timer) this.#drawFx();
   }
 
   #drawToggles() {
@@ -3020,14 +3052,17 @@ class HaHomelabMap extends HTMLElement {
     const { cfg, kind, flow, path } = line;
     const status = cfg.status ?? "active";
     const down = kind === "data" && (status === "inactive" || (isStatusEntity(status) && !this.#isUp(status)));
-    path.classList.toggle("down", down);
+    const state = isStatusEntity(status) ? this.#state(status) : undefined;
+    const off = down && Boolean(cfg.can_be_off) && !noData(state);
+    path.classList.toggle("down", down && !off);
+    path.classList.toggle("off", off);
     const readings = { rx: this.#rate(cfg.rx), tx: this.#rate(cfg.tx) };
     const rx = readings.rx.value;
     const tx = readings.tx.value;
     const metered = kind === "data" && Boolean(cfg.rx || cfg.tx);
     const blind = metered && ["rx", "tx"].every((key) => !cfg[key] || Number.isNaN(key === "rx" ? rx : tx));
     const parts = [cfg.id];
-    if (isStatusEntity(status)) parts.push(down ? `down (${this.#state(status)?.state ?? "missing"})` : "up");
+    if (isStatusEntity(status)) parts.push(off ? "off" : down ? `down (${state?.state ?? "missing"})` : "up");
     else if (status === "inactive") parts.push("inactive");
     for (const key of ["rx", "tx"]) if (cfg[key]) parts.push(`${key} ${readings[key].text}`);
     if (blind && flow) parts.push("animation stopped: no traffic data");
@@ -3055,6 +3090,7 @@ class HaHomelabMap extends HTMLElement {
       this.#disks.some(({ spin }) => spin && !spin.stopped) ||
       this.#fans.some((fan) => fan.rps > 0 && !this.#isHidden(fan)) ||
       this.#chips.some((chip) => (chip.down || chip.update) && !this.#isHidden(chip)) ||
+      this.#badges.some((badge) => badge.blink && !this.#isHidden(badge)) ||
       this.#drawers.some((drawer) => this.#drawerDown(drawer));
   }
 
@@ -3072,6 +3108,7 @@ class HaHomelabMap extends HTMLElement {
       clearTimeout(this.#timer);
       this.#frame = 0;
       this.#timer = 0;
+      for (const badge of this.#badges) this.#fadeBadge(badge, "");
     }
   }
 
@@ -3093,6 +3130,9 @@ class HaHomelabMap extends HTMLElement {
       led.left = led.dev.effect === "blink" ? LED.blink : randomIn(led.lit ? LED.on : LED.off);
     }
     this.#blinkPhase = (this.#blinkPhase + dt / CHIP.blinkSeconds) % 2;
+    this.#badgePhase = (this.#badgePhase + dt / BADGE.blinkSeconds) % 1;
+    const badgeOpacity = (0.6 + 0.4 * Math.cos(2 * Math.PI * this.#badgePhase)).toFixed(2);
+    for (const badge of this.#badges) if (badge.blink && !this.#isHidden(badge)) this.#fadeBadge(badge, badgeOpacity);
     if (this.#animate.motion) {
       for (const { spin } of this.#disks) if (spin && !spin.stopped) spin.angle = (spin.angle + (2 * Math.PI * dt) / DISK.spinSeconds) % (2 * Math.PI);
       for (const fan of this.#fans) {
@@ -3228,6 +3268,9 @@ class HaHomelabMap extends HTMLElement {
       ctx.restore();
     }
     ctx.setLineDash(NO_DASH);
+    for (const badge of this.#badges) {
+      if (badge.frame && badge.width && !this.#isHidden(badge)) ctx.clearRect(badge.x - 0.5, badge.y - 0.5, badge.width + 1, badge.height + 1);
+    }
     this.#drawRings(ctx);
     for (const { spin } of this.#disks) {
       if (!spin) continue;

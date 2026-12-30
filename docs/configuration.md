@@ -6,7 +6,7 @@
 - [Card options](#card-options)
 - [Items](#items): [rack](#rack), [rackdevice](#rackdevice), [device](#device), [endpoint](#endpoint), [device status](#device-status), [textures](#textures), [badge](#badge), [thresholds](#thresholds), [chip](#chip), [gauges](#gauges), [led](#led), [label](#label), [group](#group), [drawer](#drawer), [ports and port](#ports-and-port), [pool, hdd, ssd, bay](#pool-hdd-ssd-bay), [fanpanel and fan](#fanpanel-and-fan)
 - [Lines](#lines): [where a line starts and ends](#where-a-line-starts-and-ends), [points](#points), [line_radius](#line_radius), [open ends](#open-ends)
-- [Datalines](#datalines): [vlans](#vlans), [flow](#flow), [status](#status), [rx and tx](#rx-and-tx), [rates](#rates)
+- [Datalines](#datalines): [vlans](#vlans), [flow](#flow), [status](#status), [can_be_off](#can_be_off), [rx and tx](#rx-and-tx), [rates](#rates)
 - [Powerlines](#powerlines)
 - [Values from attributes](#values-from-attributes)
 - [Switches](#switches)
@@ -411,6 +411,32 @@ thresholds: [{below: 50, color: orange}, {below: 20, color: red}]   # battery
 - The entity's raw number is compared, in its own unit. Non-numeric and unavailable states are never coloured.
 - Don't put thresholds on values that are normally at their limit – an NVR disk is always about 100 % full.
 
+**Colour from another entity** – add `entity` to an entry and it compares that entity's number instead of the shown one. Here the badges count the clients of each network, and a badge turns red when its network has at least one unknown device:
+
+```yaml
+type: custom:ha-homelab-map
+font: JetBrains Mono
+vlans: {LAN: "#6c9cda", IoT: "#66b771", Guest: "#d6995c"}
+items:
+  - type: device
+    id: router
+    at: [0, 0]
+    size: [120, 40]
+    items:
+      - {type: led, id: vlan_lan, at: [12, 18], vlan: LAN, size: [24, 3], caption: LAN}
+      - {type: led, id: vlan_iot, at: [48, 18], vlan: IoT, size: [24, 3], caption: IoT}
+      - {type: led, id: vlan_guest, at: [84, 18], vlan: Guest, size: [24, 3], caption: Guest}
+      - {type: badge, id: clients_lan, at: [18, 23], entity: sensor.clients_lan, icon: none, size: 10, thresholds: [{entity: sensor.unknown_lan, above: 1, color: red, blink: true}]}
+      - {type: badge, id: clients_iot, at: [54, 23], entity: sensor.clients_iot, icon: none, size: 10, thresholds: [{entity: sensor.unknown_iot, above: 1, color: red, blink: true}]}
+      - {type: badge, id: clients_guest, at: [90, 23], entity: sensor.clients_guest, icon: none, size: 10, thresholds: [{entity: sensor.unknown_guest, above: 1, color: red, blink: true}]}
+```
+
+<img src="images/threshold_entity.png" width="170" alt="threshold_entity">
+
+- `entity` works wherever `thresholds` do, also as `{entity, attribute}` – see [values from attributes](#values-from-attributes). Entries with and without it can be mixed in one list.
+- While that entity is unavailable or not a number, the entry is not reached.
+- `blink: true` (badges only) makes the badge fade slowly in and out, once every 3 s, while the entry is the one that sets the colour. It stays lit without blinking when the Animations switch is off or the system asks for reduced motion.
+
 ### `chip`
 
 A round logo, as for containers or device brands, with blinking status and update rings.
@@ -759,7 +785,7 @@ Switch, from left: active at the expected speed; slower than expected (100 Mbps)
 | white | active – link at the expected speed or faster |
 | orange | warn – slower, or half duplex while the other end could do full duplex |
 | dimmed | no link, and no cable on the map ends at this port |
-| **red** | fault – no link although a map line ends at this port (a cable is expected), or an SFP fault |
+| **red** | fault – no link although a map line ends at this port (a cable is expected), or an SFP fault. For devices that are often switched off, see [`can_be_off`](#can_be_off) |
 | crossed out | the port is disabled |
 
 Port entities, best first:
@@ -1027,6 +1053,7 @@ Network cables. On top of the [common options](#lines):
 | `vlans` | | VLAN names – the colours of the moving dashes |
 | `flow` | static | `forward`, `reverse` or `dominant` |
 | `status` | `active` | `active`, `inactive` or a `binary_sensor` |
+| `can_be_off` | `false` | `true` = grey instead of red while there is no link – see [`can_be_off`](#can_be_off) |
 | `rx`, `tx` | | Data-rate sensors |
 | `rates_at`, `rates_placement`, `rates_size` | | Show the current rates next to the line – see [rates](#rates) |
 
@@ -1083,6 +1110,45 @@ datalines:
 ```
 
 <img src="images/status.png" width="390" alt="status">
+
+### `can_be_off`
+
+A TV or a game console drops its network link when it is switched off, which is not a fault. With `can_be_off: true` the cable is then **grey and dashed instead of red**, and the port it ends at is dimmed instead of red:
+
+```yaml
+type: custom:ha-homelab-map
+vlans: {LAN: "#6c9cda"}
+items:
+  - type: device
+    id: switch
+    at: [0, 0]
+    size: [100, 160]
+    items:
+      - type: ports
+        id: switch_ports
+        at: [84, 14]
+        items:
+          - {type: port, id: p1, at: [0, 0], entity: binary_sensor.switch_p1_link}
+          - {type: port, id: p2, at: [0, 60], entity: binary_sensor.switch_p2_link}
+          - {type: port, id: p3, at: [0, 120], entity: binary_sensor.switch_p3_link}
+  - {type: device, id: nas, at: [250, 0], size: [100, 40]}
+  - {type: device, id: console, at: [250, 60], size: [100, 40]}
+  - {type: device, id: printer, at: [250, 120], size: [100, 40]}
+datalines:
+  - {id: nas-switch, start_port: p1, start_edge: right, end_device: nas, end_edge: left, vlans: [LAN], flow: forward, status: binary_sensor.switch_p1_link}
+  - {id: console-switch, start_port: p2, start_edge: right, end_device: console, end_edge: left, vlans: [LAN], flow: forward, status: binary_sensor.switch_p2_link, can_be_off: true}
+  - {id: printer-switch, start_port: p3, start_edge: right, end_device: printer, end_edge: left, vlans: [LAN], flow: forward, status: binary_sensor.switch_p3_link}
+```
+
+<img src="images/can_be_off.png" width="390" alt="can_be_off">
+
+From top: linked; switched off with `can_be_off: true`; no link without it.
+
+- The map can't tell a switched-off device from an unplugged cable, so an unplugged cable is grey too.
+- An unavailable, unknown or missing sensor is still red, and so are an SFP fault and `status: inactive`.
+- If several lines end at one port, the port is dimmed only when all of them have `can_be_off: true`.
+- A port state set by the `states` map or a fixed `state` is not changed.
+- It needs a `status` entity or a port at one end of the line; otherwise the card rejects it.
 
 ### `rx` and `tx`
 

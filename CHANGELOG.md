@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- Datalines: `can_be_off: true` for devices that are often switched off, such as a TV or a game console. Without a link the cable and its port are grey instead of red. They still turn red when the sensor is unavailable or missing.
+- Thresholds: an entry can have its own `entity`, so another sensor decides the colour, e.g. a client count that turns red when an unknown device joins. On badges, `blink: true` makes the value fade slowly in and out while that entry is reached.
+
+### Fixes
+
+- Badges with `show_border: true` are now opaque: the moving dashes of a cable no longer run across a badge placed on top of it.
+
 ## 1.5.0
 
 ### Features

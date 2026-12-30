@@ -1,6 +1,6 @@
 const CARD_TYPE = "ha-homelab-map";
 const EDITOR_TYPE = `${CARD_TYPE}-editor`;
-const VERSION = "1.5.0";
+const VERSION = "1.5.3";
 const SVG_NS = "http://www.w3.org/2000/svg";
 const HISTORY = 100;
 const SNAPS = [1, 5, 10];
@@ -62,7 +62,7 @@ const ICONS = {
 
 const ENTITY_KEYS = ["entity", "status_entity", "update_entity", "small_entity", "cpu_entity", "ram_entity", "usage_entity", "temperature", "rx", "tx"];
 const YAML_KEYS = ["status_map", "states", "thresholds", "range", "vlans"];
-const BOOL_KEYS = ["show_border", "bold", "vertical"];
+const BOOL_KEYS = ["show_border", "bold", "vertical", "can_be_off"];
 
 export const LABELS = {
   id: "ID",
@@ -135,6 +135,7 @@ export const LABELS = {
   points: "Waypoints (x,y x,y …)",
   flow: "Flow",
   status: "Status (active, inactive or an entity)",
+  can_be_off: "Can be off (grey instead of red without a link)",
   rx: "Received by the start device (rx)",
   tx: "Sent by the start device (tx)",
   rates_at: "Rates at (start, end or %)",
@@ -475,6 +476,7 @@ export const lineSchema = (kind, config, line = {}) => {
     } else if (key === "vlans") fields.push({ name: key, selector: { select: { multiple: true, mode: "list", options: vlans } } });
     else if (key === "rates_placement") fields.push({ name: key, selector: select(["", "middle", "above", "below"]) });
     else if (key === "rates_size") fields.push({ name: key, selector: num(1, 1) });
+    else if (BOOL_KEYS.includes(key)) fields.push({ name: key, selector: { boolean: {} } });
     else if (key === "rx" || key === "tx") fields.push({ name: key, selector: entitySelector(line[key]) });
     else if (key === "status") fields.push({ name: key, selector: entitySelector(line[key], { text: {} }) });
     else fields.push({ name: key, selector: { text: {} } });
@@ -551,7 +553,7 @@ export const formToLine = (config, id, data) => {
     if (key === "rates_at" && /^\d+(\.\d+)?$/.test(String(value ?? ""))) value = Number(value);
     if (key === "id") value = String(value ?? "").trim();
     if (key === "id") line.id = value;
-    else setOrDelete(line, key, value);
+    else setOrDelete(line, key, value === false && BOOL_KEYS.includes(key) ? undefined : value);
   }
   return true;
 };

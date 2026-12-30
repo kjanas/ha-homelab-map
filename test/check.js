@@ -31,12 +31,14 @@ const fin = (name, a) =>
   });
 let calls = 0;
 const arcs = [];
+const paintOps = [];
 const asyncChecks = [];
 Node_.prototype.getContext = () =>
   new Proxy({}, {
     get: (t, k) => (k in t ? t[k] : (...a) => {
       calls++;
       fin(String(k), a);
+      if (k === "stroke" || k === "clearRect") paintOps.push(k === "stroke" ? k : a.join(","));
       if (k === "arc") arcs.push(a.slice(0, 3).map((v) => Math.round(v * 10) / 10).join(","));
       if (k === "setLineDash") fin("dash", a[0]);
       if (k === "createLinearGradient") return { addColorStop: (o) => fin("stop", [o]) };
@@ -848,6 +850,21 @@ expect(
 expect("threshold both", { items: [B({ thresholds: [{ above: 1, below: 2, color: "red" }] })] }, "items[0].thresholds[0]: needs either 'above' or 'below'");
 expect("threshold no color", { items: [B({ thresholds: [{ above: 1 }] })] }, "items[0].thresholds[0].color");
 expect("threshold not number", { items: [B({ thresholds: [{ above: "80%", color: "red" }] })] }, "items[0].thresholds[0].above: expected a number");
+expect(
+  "threshold bad entity",
+  { items: [B({ thresholds: [{ entity: "nope", above: 1, color: "red" }] })] },
+  "items[0].thresholds[0].entity: expected an entity id",
+);
+expect(
+  "threshold bad blink",
+  { items: [B({ thresholds: [{ above: 1, color: "red", blink: "slow" }] })] },
+  "items[0].thresholds[0].blink: expected true or false",
+);
+expect(
+  "threshold blink only on badges",
+  { items: [{ type: "fan", id: "f", at: [0, 0], entity: "sensor.f", thresholds: [{ above: 1, color: "red", blink: true }] }] },
+  "items[0].thresholds[0].blink: unknown property",
+);
 expect("threshold unknown key", { items: [B({ thresholds: [{ over: 1, color: "red" }] })] }, "items[0].thresholds[0].over: unknown property");
 {
   const tc = new CardClass();
@@ -877,6 +894,16 @@ expect(
   "ports bad states",
   { items: [D({ items: [PS([P()], { states: { recording: "green" } })] })] },
   "items[0].items[0].states.recording: expected one of active, warn, inactive, fault, disabled",
+);
+expect(
+  "can_be_off must be a boolean",
+  { items: two, datalines: [L({ status: "binary_sensor.x", can_be_off: "yes" })] },
+  "datalines[0].can_be_off: expected true or false",
+);
+expect(
+  "can_be_off without a status entity or a port",
+  { items: two, datalines: [L({ can_be_off: true })] },
+  "datalines[0].can_be_off: has no effect here – add a 'status' entity or connect an end to a port",
 );
 {
   const ids = ["p1", "p2", "p3", "p4", "p5", "p6", "p7"];
@@ -1125,6 +1152,38 @@ const check = (name, got, want) => {
   }
 };
 const S = (o) => Object.fromEntries(Object.entries(o).map(([id, v]) => [id, { entity_id: id, state: String(v.state ?? v), attributes: v.attributes || {} }]));
+{
+  const run = (line, link, extraLines = []) => {
+    const oc = new CardClass();
+    oc.setConfig({
+      items: [D({ items: [PS([P({ entity: "binary_sensor.p1" })])] }), D({ id: "b", at: [300, 0] })],
+      datalines: [
+        L({ start_device: undefined, start_port: "p1", start_edge: "top", status: "binary_sensor.p1", flow: "forward", ...line }),
+        ...extraLines,
+      ],
+    });
+    oc.hass = { states: link === undefined ? {} : S({ "binary_sensor.p1": link }) };
+    const cls = (tag, base, names) =>
+      oc.shadowRoot.querySelectorAll(tag).filter((n) => new RegExp(`\\b${base}\\b`).test(n.attrs.class || "")).map((n) =>
+        names.find((name) => n.attrs.class.split(" ").includes(name)) ?? "-"
+      )[0];
+    return `${cls("path", "lnk", ["down", "off"])}/${cls("g", "port", ["fault", "up"])}`;
+  };
+  const other = [L({ id: "l2", start_device: undefined, start_port: "p1", start_edge: "bottom" })];
+  check(
+    "can_be_off: grey without a link, red without data, normal with a link",
+    [
+      run({}, "off"),
+      run({ can_be_off: false }, "off"),
+      run({ can_be_off: true }, "off"),
+      run({ can_be_off: true }, "on"),
+      run({ can_be_off: true }, "unavailable"),
+      run({ can_be_off: true }, undefined),
+      run({ can_be_off: true }, "off", other),
+    ].join(" "),
+    "down/fault down/fault off/- -/up down/fault down/fault off/fault",
+  );
+}
 const captureWarnings = (fn) => {
   const warn = console.warn;
   const warned = [];
@@ -1429,6 +1488,68 @@ try {
   );
 }
 {
+  const timer = setTimeout;
+  let resume = null;
+  setTimeout = (fn) => {
+    resume = fn;
+    return 1;
+  };
+  try {
+    frames.length = 0;
+    const bc = new CardClass();
+    const alert = { entity: "sensor.new", above: 1, color: "red", blink: true };
+    bc.setConfig({ items: [B({ id: "n", entity: "sensor.n", icon: "none", thresholds: [alert] })] });
+    const set = (
+      n,
+      fresh,
+    ) => (bc.hass = {
+      states: { "sensor.n": { entity_id: "sensor.n", state: n, attributes: {} }, "sensor.new": { entity_id: "sensor.new", state: fresh, attributes: {} } },
+    });
+    const look = () => {
+      const text = bc.shadowRoot.querySelectorAll("text").find((t) => t.attrs.class === "btext" && t.attrs.visibility !== "hidden");
+      return `${text.textContent} ${text.style._p.fill ? "red" : "plain"} ${text.parentNode.style._p?.opacity || text.parentNode.style.opacity || "full"}`;
+    };
+    let now = 0;
+    const run = (steps) => {
+      for (let i = 0; i < steps; i++) {
+        if (resume) resume();
+        resume = null;
+        now += 250;
+        for (const f of frames.splice(0)) f(now);
+      }
+    };
+    set("11", "0");
+    run(2);
+    const calm = `${look()} ${frames.length}`;
+    set("11", "1");
+    run(6);
+    const low = look();
+    const title = bc.shadowRoot.querySelectorAll("title").map((t) => t.textContent).find((t) => t.includes("above"));
+    run(6);
+    const high = look();
+    run(3);
+    set("11", "0");
+    const cleared = look();
+    set("11", "unavailable");
+    const missing = look();
+    check(
+      "threshold entity: another entity colours and slowly blinks the badge, clears to full",
+      `${calm} | ${low} | ${high} | ${cleared} | ${missing} | ${title}`,
+      "11 plain full 0 | 11 red 0.20 | 11 red 1.00 | 11 plain full | 11 plain full | sensor.n: 11 · sensor.new above 1",
+    );
+    resume = null;
+    frames.length = 0;
+    motionPref.matches = true;
+    set("11", "2");
+    run(4);
+    check("threshold blink: steady with reduced motion", look(), "11 red full");
+  } finally {
+    motionPref.matches = false;
+    setTimeout = timer;
+    frames.length = 0;
+  }
+}
+{
   const gc = new CardClass();
   gc.setConfig({ items: [DR([DC("c1"), DC("c2"), DC("c3")], { size: 24, chip_size: 16, grid: [2, 2] })] });
   gc.hass = { states: {} };
@@ -1486,6 +1607,32 @@ try {
   } finally {
     delete window.localStorage;
   }
+}
+{
+  const paint = (extra, hidden = "[]") => {
+    window.localStorage = { getItem: (k) => (k === "ha-homelab-map:hidden-groups" ? hidden : null), setItem: () => {} };
+    try {
+      const bc = new CardClass();
+      const badge = B({ at: [20, 2], icon: "none", units: "none", ...extra });
+      bc.setConfig({ items: [...two, { type: "group", id: "g1", at: [0, 0], items: [badge] }], datalines: [L({ flow: "forward" })] });
+      bc.hass = { states: S({ "sensor.t": "21" }) };
+      paintOps.length = 0;
+      for (const f of frames.splice(0)) f(0);
+      const frame = bc.shadowRoot.querySelectorAll("rect").find((r) => r.attrs.class === "bframe");
+      const masks = paintOps.filter((op) => op !== "stroke" && !op.startsWith("0,0,"));
+      const want = frame && [19.5, 1.5, Number(frame.attrs.width) + 1, Number(frame.attrs.height) + 1].join(",");
+      return `${paintOps.includes("stroke")} ${
+        masks.length ? masks.every((m) => m === want) && paintOps.lastIndexOf(want) > paintOps.lastIndexOf("stroke") : "none"
+      }`;
+    } finally {
+      delete window.localStorage;
+    }
+  };
+  check(
+    "badge: a frame hides the cable dashes behind it, not without a frame or in a hidden group",
+    `${paint({ show_border: true })} | ${paint({})} | ${paint({ show_border: true }, '["g1"]')}`,
+    "true true | true none | true none",
+  );
 }
 {
   const many = Array.from({ length: 100 }, (_, i) => ({ ...DC(`m${i}`), update_entity: "binary_sensor.u" }));

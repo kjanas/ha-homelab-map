@@ -1,0 +1,22 @@
+type: custom:ha-homelab-map
+vlans: {LAN: "#6c9cda"}
+items:
+  - type: device
+    id: switch
+    at: [0, 0]
+    size: [100, 160]
+    items:
+      - type: ports
+        id: switch_ports
+        at: [84, 14]
+        items:
+          - {type: port, id: p1, at: [0, 0], entity: binary_sensor.switch_p1_link}
+          - {type: port, id: p2, at: [0, 60], entity: binary_sensor.switch_p2_link}
+          - {type: port, id: p3, at: [0, 120], entity: binary_sensor.switch_p3_link}
+  - {type: device, id: nas, at: [250, 0], size: [100, 40]}
+  - {type: device, id: console, at: [250, 60], size: [100, 40]}
+  - {type: device, id: printer, at: [250, 120], size: [100, 40]}
+datalines:
+  - {id: nas-switch, start_port: p1, start_edge: right, end_device: nas, end_edge: left, vlans: [LAN], flow: forward, status: binary_sensor.switch_p1_link}
+  - {id: console-switch, start_port: p2, start_edge: right, end_device: console, end_edge: left, vlans: [LAN], flow: forward, status: binary_sensor.switch_p2_link, can_be_off: true}
+  - {id: printer-switch, start_port: p3, start_edge: right, end_device: printer, end_edge: left, vlans: [LAN], flow: forward, status: binary_sensor.switch_p3_link}

@@ -221,6 +221,10 @@ ED.formToCard(m, { ...ED.cardToForm(m), vlans: { LAN: "#6c9cda" } });
 check(/unknown VLAN/.test(valid(m)), "deleting a VLAN in use is caught by validation", valid(m));
 
 m = base();
+ED.formToLine(m, "a", { ...ED.lineToForm(m.datalines[0]), can_be_off: true });
+check(m.datalines[0].can_be_off === true && !valid(m), "a cable can be marked as can be off", valid(m));
+ED.formToLine(m, "a", { ...ED.lineToForm(m.datalines[0]), can_be_off: false });
+check(!("can_be_off" in m.datalines[0]), "switching can be off back off removes the key");
 check(!!ED.formToLine(m, "a", { ...ED.lineToForm(m.datalines[0]), points: "150,10 400" }).error, "malformed waypoints are refused");
 ED.formToLine(m, "a", { ...ED.lineToForm(m.datalines[0]), points: "150,10; 400,20", id: "uplink" });
 check(same(m.datalines[0].points, [[150, 10], [400, 20]]) && m.datalines[0].id === "uplink", "waypoints and the id are written from the cable form");
